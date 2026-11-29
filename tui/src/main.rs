@@ -59,7 +59,6 @@ mod stuki;
 mod tests;
 mod theme;
 mod ui;
-mod vim;
 
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event};

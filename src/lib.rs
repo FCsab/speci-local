@@ -2,7 +2,7 @@
 //! structograms.
 //!
 //! The crate has two layers. The engine (parser, evaluator, runner, file formats, the
-//! structogram model and its runner) is plain Rust. The `gui` feature (on by default) adds the
+//! structogram model and its runner, the Vim key engine) is plain Rust. The `gui` feature (on by default) adds the
 //! egui app on top of it; the terminal UI in `tui/` builds on the engine alone.
 
 #[cfg(feature = "gui")]
@@ -26,6 +26,7 @@ mod runner;
 pub mod stuki;
 #[cfg(feature = "gui")]
 mod ui;
+pub mod vim;
 
 pub use parser::parse;
 pub use runner::{Outcome, run_and_trace, run_test, run_test_with, scaffold, trace_test};

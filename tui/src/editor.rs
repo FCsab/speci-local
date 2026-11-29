@@ -4,10 +4,10 @@
 use crate::ascii;
 use crate::highlight::{self, HEADERS, KEYWORDS, Tok};
 use crate::theme::Theme;
-use crate::vim::{self, Vim};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
 use speci_local::parser::MACROS;
+use speci_local::vim::{self, Vim};
 use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -244,7 +244,7 @@ impl Editor {
 
     /// Paste outside Insert mode: one undoable insertion.
     pub fn paste(&mut self, vim: &mut Vim, s: &str) {
-        if vim.in_insert() {
+        if vim.inserting() {
             self.insert_str(s);
             return;
         }
@@ -533,7 +533,7 @@ impl Editor {
     pub fn key(&mut self, vim: &mut Vim, k: KeyEvent) -> Out {
         let before = self.version;
         let mut out = Out::default();
-        if vim.id_is(self.id) && vim.in_insert() {
+        if vim.id_is(self.id) && vim.inserting() {
             self.insert_key(vim, k);
             out.changed = self.version != before;
             return out;

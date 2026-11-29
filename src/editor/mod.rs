@@ -6,9 +6,9 @@ mod highlight;
 mod tests;
 mod vim;
 
+pub use crate::vim::Vim;
 pub use complete::{Completion, Item, Kind, scan_symbols};
 pub use highlight::{Palette, highlight_csharp, highlight_data, highlight_spec, palette};
-pub use vim::Vim;
 
 use eframe::egui::{
     self, FontId, Id, Key, Modifiers, RichText, TextEdit, TextFormat, text::CCursor,
@@ -91,7 +91,7 @@ pub fn code_editor(
         popup_keys(ui, id, text, comp);
     }
     if focused && let Some(v) = vim.as_deref_mut() {
-        v.handle(ui.ctx(), id, text);
+        vim::handle(v, ui.ctx(), id, text);
     }
     let vim_cmd = commands(&vim);
     if focused && vim_cmd && comp.owner == Some(id) {

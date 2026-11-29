@@ -272,7 +272,7 @@ impl App {
         if p == CodePane::Input
             && k.code == KeyCode::Enter
             && self.code.running()
-            && !self.vim.in_insert()
+            && !self.vim.inserting()
         {
             let line = self.code.input.current_line();
             if !self.code.send_line(line.trim_end()) {

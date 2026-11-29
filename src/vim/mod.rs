@@ -1,8 +1,8 @@
-#![allow(dead_code)]
 //! Vim keybindings for the code editor: Normal, Insert, Visual and Visual-line modes.
 //!
-//! Forked from the window app's engine (`src/editor/vim`): the egui glue is replaced by [`Vim::feed`].
-//! Insert mode typing is left to the caller; the other modes run the keys as commands.
+//! The engine is the one both front ends share: the window app (`editor::vim`) and the terminal
+//! UI feed it keys through [`Vim::feed`] on a char buffer. Insert mode typing is left to the
+//! caller; the other modes run the keys as commands.
 
 use std::collections::HashMap;
 
@@ -10,6 +10,8 @@ mod keys;
 mod text;
 
 use text::*;
+
+pub use text::clamp_normal;
 
 /// Which editor the undo history belongs to.
 pub type Id = u64;
@@ -82,6 +84,7 @@ struct Ed {
 }
 
 impl Ed {
+    #[cfg(test)]
     fn new(text: &str, p: usize) -> Self {
         Self {
             t: text.chars().collect(),
@@ -98,7 +101,7 @@ impl Ed {
 
 #[derive(Default)]
 pub struct Vim {
-    pub mode: Mode,
+    mode: Mode,
     /// Keys of the command typed so far.
     keys: Vec<char>,
     reg: String,
@@ -113,6 +116,9 @@ pub struct Vim {
     /// Visual mode: where the selection started, and the cursor.
     anchor: usize,
     cur: usize,
+    /// Visual mode: the selection last handed to the host, so a host with a pointer can notice
+    /// that the user moved the cursor with the mouse ([`Vim::shown`]).
+    shown: Option<(usize, usize)>,
     hist: HashMap<Id, History>,
     id: Option<Id>,
     /// An undo step was saved for the command being run.
@@ -138,6 +144,7 @@ impl Vim {
         self.mode = Mode::Normal;
         self.keys.clear();
         self.typing = None;
+        self.shown = None;
     }
 
     pub fn inserting(&self) -> bool {
@@ -153,13 +160,7 @@ impl Vim {
     /// Returns true when the text changed. In Insert mode the caller types; it calls
     /// [`Vim::escape`] to leave.
     pub fn feed(&mut self, id: Id, text: &mut Vec<char>, p: &mut usize, k: char) -> bool {
-        if self.id != Some(id) {
-            if self.mode.visual() {
-                self.mode = Mode::Normal;
-            }
-            self.keys.clear();
-            self.id = Some(id);
-        }
+        self.focus(id);
         let start = if self.mode.visual() { self.cur } else { *p };
         let mut ed = Ed {
             t: std::mem::take(text),
@@ -179,6 +180,18 @@ impl Vim {
         }
         *text = ed.t;
         ed.changed
+    }
+
+    /// Another editor got the focus: its text is the one the next keys act on, so a Visual
+    /// selection and a half-typed command of the previous one are dropped.
+    pub fn focus(&mut self, id: Id) {
+        if self.id != Some(id) {
+            if self.mode.visual() {
+                self.mode = Mode::Normal;
+            }
+            self.keys.clear();
+            self.id = Some(id);
+        }
     }
 
     /// Leave Insert mode (Escape), recording the typed text for `.`.
@@ -225,16 +238,32 @@ impl Vim {
         self.mode.visual().then(|| self.selection(t, p))
     }
 
+    /// Where the Visual selection started (the cursor is the other end).
+    pub const fn anchor(&self) -> usize {
+        self.anchor
+    }
+
+    /// The selection last handed to the host (see [`Vim::set_shown`]).
+    pub const fn shown(&self) -> Option<(usize, usize)> {
+        self.shown
+    }
+
+    /// Remember the selection the host just wrote to its widget, to notice later that the
+    /// pointer moved it.
+    pub const fn set_shown(&mut self, sel: Option<(usize, usize)>) {
+        self.shown = sel;
+    }
+
+    /// Leave Visual mode: the host saw the cursor move by other means (a mouse click).
+    pub const fn drop_visual(&mut self) {
+        self.mode = Mode::Normal;
+    }
+
     /// Forget every undo history (the editors' texts were replaced).
     pub fn forget(&mut self) {
         self.hist.clear();
         self.keys.clear();
         self.mode = Mode::Normal;
-    }
-
-    /// After typing in Insert mode the caller moved the text: keep `.` bookkeeping honest.
-    pub fn in_insert(&self) -> bool {
-        self.mode == Mode::Insert
     }
 
     /// The selected chars `s..e` in a Visual mode.
@@ -512,7 +541,10 @@ impl Vim {
 }
 
 #[cfg(test)]
-pub fn run_keys(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
+mod tests;
+
+#[cfg(test)]
+fn run_keys(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
     let mut v = Vim::default();
     let mut ed = Ed::new(text, p);
     for k in keys.chars() {

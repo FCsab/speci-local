@@ -13,7 +13,6 @@ use crate::input::{In, Input};
 use crate::nslayout;
 use crate::stuki::{Req as StReq, Stuki};
 use crate::theme::Theme;
-use crate::vim::Vim;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use speci_local::convert::Op;
 use speci_local::diag::{Diagnostic, Pane as DiagPane};
@@ -27,6 +26,7 @@ use speci_local::reduction;
 use speci_local::stuki::format as stformat;
 use speci_local::stuki::from_spec;
 use speci_local::stuki::model::Program;
+use speci_local::vim::Vim;
 use speci_local::{Outcome, parse, run_and_trace, run_test_with, scaffold, trace_test};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -311,12 +311,12 @@ impl App {
             Tool::Stuki => self.stuki.edit.is_some() || self.stuki.menu.is_some(),
             Tool::Code => {
                 self.code.focus != CodePane::Output
-                    && self.vim.in_insert()
+                    && self.vim.inserting()
                     && (self.vim.id_is(self.code.ed.id) || self.vim.id_is(self.code.input.id))
             }
             Tool::Spec => {
                 self.focus != Pane::Eval
-                    && self.vim.in_insert()
+                    && self.vim.inserting()
                     && (self.vim.id_is(self.spec_ed.id)
                         || self.data_eds.iter().any(|e| self.vim.id_is(e.id)))
             }
@@ -324,7 +324,7 @@ impl App {
     }
 
     fn leave_insert(&mut self) {
-        if !self.vim.in_insert() {
+        if !self.vim.inserting() {
             return;
         }
         let v = &mut self.vim;
@@ -1243,7 +1243,7 @@ impl App {
             return;
         }
         let t = text.trim_start();
-        if !self.vim.in_insert() && (t.starts_with("SPECI1:") || t.starts_with("STUKI1:")) {
+        if !self.vim.inserting() && (t.starts_with("SPECI1:") || t.starts_with("STUKI1:")) {
             return self.import_text(text);
         }
         if self.tool == Tool::Code {
