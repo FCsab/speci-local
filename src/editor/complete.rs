@@ -1,7 +1,7 @@
 //! Auto-completion: what can be typed at the cursor.
 
 use super::Lang;
-use super::highlight::{HEADERS, KEYWORDS, take_while};
+use crate::highlight::{HEADERS, KEYWORDS, take_while};
 use crate::parser::{MACROS, macro_alias};
 use eframe::egui::Id;
 

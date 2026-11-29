@@ -1,6 +1,6 @@
 //! Syntax highlighting for specifications, (YAML) test data and C#.
 
-use crate::parser::{MACROS, closing_quotes, macro_alias};
+use crate::highlight::{self, Span, Tok};
 use eframe::egui::{Color32, FontId, TextFormat, text::LayoutJob};
 
 pub struct Palette {
@@ -58,34 +58,24 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
-pub const HEADERS: &[&str] = &[
-    "Be", "Sa", "Ki", "Fv", "Ef", "Uf", "In", "Aux", "Out", "Fn", "Pre", "Post", "Def",
-];
-pub(super) const KEYWORDS: &[&str] = &[
-    "and",
-    "or",
-    "not",
-    "és",
-    "vagy",
-    "nem",
-    "mod",
-    "div",
-    "eleme",
-    "in",
-    "exists",
-    "forall",
-    "létezik",
-    "minden",
-    "true",
-    "false",
-    "igaz",
-    "hamis",
-    "ha",
-    "egyébként",
-    "if",
-    "otherwise",
-];
-const GLYPHS: &str = "∈∀∃≠≤≥∤¬–−";
+impl Palette {
+    fn color(&self, tok: Tok) -> Color32 {
+        match tok {
+            Tok::Text => self.text,
+            Tok::Header => self.header,
+            Tok::Macro => self.macro_,
+            Tok::Keyword => self.keyword,
+            Tok::Ty => self.ty,
+            Tok::Number => self.number,
+            Tok::Str => self.string,
+            Tok::Comment => self.comment,
+            Tok::Op => self.op,
+            Tok::Punct => self.punct,
+            Tok::Func => self.func,
+            Tok::Key => self.key,
+        }
+    }
+}
 
 // ---------------------------------------------------------------- highlighting
 
@@ -123,280 +113,30 @@ impl Job<'_> {
     }
 }
 
-pub(super) fn take_while(s: &str, f: impl Fn(char) -> bool) -> usize {
-    s.char_indices()
-        .find(|(_, c)| !f(*c))
-        .map(|(i, _)| i)
-        .unwrap_or(s.len())
+/// The spans as egui text runs, the lines listed in `errors` (1-based) tinted.
+fn layout(spans: &[Span<'_>], font: FontId, p: &Palette, errors: &[usize]) -> LayoutJob {
+    let mut j = Job {
+        job: LayoutJob::default(),
+        font,
+        line: 1,
+        errors,
+        err_bg: p.error_bg,
+        last: p.text,
+    };
+    for &(tok, text) in spans {
+        j.push(text, p.color(tok));
+    }
+    j.job
 }
 
 pub fn highlight_spec(text: &str, font: FontId, p: &Palette, errors: &[usize]) -> LayoutJob {
-    let mut j = Job {
-        job: LayoutJob::default(),
-        font,
-        line: 1,
-        errors,
-        err_bg: p.error_bg,
-        last: p.text,
-    };
-    let mut rest = text;
-    let mut line_start = true;
-    while let Some(c) = rest.chars().next() {
-        let (n, color) = if rest.starts_with("//") {
-            (rest.find('\n').unwrap_or(rest.len()), p.comment)
-        } else if rest.starts_with("/*") {
-            (
-                rest.split_at(2)
-                    .1
-                    .find("*/")
-                    .map(|i| i + 4)
-                    .unwrap_or(rest.len()),
-                p.comment,
-            )
-        } else if let Some(close) = closing_quotes(c) {
-            let body = &rest[c.len_utf8()..];
-            let len = match body
-                .char_indices()
-                .find(|(_, d)| close.contains(d) || *d == '\n')
-            {
-                Some((i, d)) if d != '\n' => i + d.len_utf8(),
-                Some((i, _)) => i,
-                None => body.len(),
-            };
-            (c.len_utf8() + len, p.string)
-        } else if c.is_ascii_digit() {
-            let n = take_while(rest, |c| c.is_ascii_digit() || c == '.');
-            (rest[..n].find("..").unwrap_or(n), p.number)
-        } else if c.is_alphabetic() || c == '_' {
-            let n = take_while(rest, |c| c.is_alphanumeric() || c == '_');
-            let w = &rest[..n];
-            let after = &rest[n..];
-            if line_start && HEADERS.contains(&w) && after.starts_with(':') {
-                (n + 1, p.header)
-            } else if macro_alias(w).is_some() || MACROS.iter().any(|m| m.0 == w) {
-                (n, p.macro_)
-            } else if KEYWORDS.contains(&w) {
-                (n, p.keyword)
-            } else if w.starts_with(char::is_uppercase) {
-                (n, p.ty)
-            } else if after.starts_with('(') {
-                (n, p.func)
-            } else {
-                (n, p.text)
-            }
-        } else if GLYPHS.contains(c) || ["->", "<=", ">=", "!="].iter().any(|o| rest.starts_with(o))
-        {
-            let n = if c.is_ascii() { 2 } else { c.len_utf8() };
-            (n, p.op)
-        } else if c.is_whitespace() {
-            (c.len_utf8(), p.text)
-        } else {
-            (c.len_utf8(), p.punct)
-        };
-        let n = n.max(c.len_utf8());
-        let seg = &rest[..n];
-        j.push(seg, color);
-        if !c.is_whitespace() {
-            line_start = false;
-        }
-        if seg.ends_with('\n') || c == '\n' {
-            line_start = true;
-        }
-        rest = &rest[n..];
-    }
-    j.job
+    layout(&highlight::spec(text), font, p, errors)
 }
 
 pub fn highlight_data(text: &str, font: FontId, p: &Palette, errors: &[usize]) -> LayoutJob {
-    let mut j = Job {
-        job: LayoutJob::default(),
-        font,
-        line: 1,
-        errors,
-        err_bg: p.error_bg,
-        last: p.text,
-    };
-    for (li, line) in text.split('\n').enumerate() {
-        if li > 0 {
-            j.push("\n", p.text);
-        }
-        let mut rest = line;
-        // optional list dash and a `key:`
-        let ws = take_while(rest, char::is_whitespace);
-        j.push(&rest[..ws], p.text);
-        rest = &rest[ws..];
-        if let Some(r) = rest.strip_prefix("- ") {
-            j.push("- ", p.punct);
-            rest = r;
-        }
-        let k = take_while(rest, |c| c.is_alphanumeric() || c == '_');
-        if k > 0 && rest[k..].starts_with(':') {
-            j.push(&rest[..k], p.key);
-            j.push(":", p.punct);
-            rest = &rest[k + 1..];
-        }
-        while let Some(c) = rest.chars().next() {
-            let (n, color) = if c == '#' {
-                (rest.len(), p.comment)
-            } else if c == '"' || c == '\'' {
-                (
-                    rest[1..].find(c).map(|i| i + 2).unwrap_or(rest.len()),
-                    p.string,
-                )
-            } else if c.is_ascii_digit()
-                || (c == '-' && rest[1..].starts_with(|d: char| d.is_ascii_digit()))
-            {
-                (
-                    1 + take_while(&rest[1..], |c| c.is_ascii_digit() || c == '.'),
-                    p.number,
-                )
-            } else if c.is_alphanumeric() || c == '_' {
-                let n = take_while(rest, |c| c.is_alphanumeric() || c == '_');
-                let w = &rest[..n];
-                if rest[n..].trim_start().starts_with(':') {
-                    (n, p.key)
-                } else if matches!(w, "true" | "false" | "igaz" | "hamis") {
-                    (n, p.keyword)
-                } else {
-                    (n, p.string)
-                }
-            } else if c.is_whitespace() {
-                (c.len_utf8(), p.text)
-            } else {
-                (c.len_utf8(), p.punct)
-            };
-            j.push(&rest[..n], color);
-            rest = &rest[n..];
-        }
-    }
-    j.job
-}
-
-// ---------------------------------------------------------------- C#
-
-const CS_KEYWORDS: &[&str] = &[
-    "using",
-    "namespace",
-    "class",
-    "struct",
-    "enum",
-    "static",
-    "public",
-    "private",
-    "protected",
-    "internal",
-    "readonly",
-    "const",
-    "new",
-    "return",
-    "if",
-    "else",
-    "for",
-    "foreach",
-    "while",
-    "do",
-    "switch",
-    "case",
-    "break",
-    "continue",
-    "default",
-    "in",
-    "out",
-    "ref",
-    "is",
-    "as",
-    "true",
-    "false",
-    "null",
-    "this",
-    "var",
-    "void",
-    "try",
-    "catch",
-    "finally",
-    "throw",
-    "get",
-    "set",
-];
-const CS_TYPES: &[&str] = &[
-    "int", "long", "double", "float", "bool", "string", "char", "byte", "short", "uint", "ulong",
-    "decimal", "object",
-];
-
-/// Length of a quoted text starting at `rest` (`"` or `'`), honouring `\` escapes.
-fn quoted_len(rest: &str) -> usize {
-    let quote = rest.chars().next().unwrap_or('"');
-    let mut escaped = false;
-    for (i, c) in rest.char_indices().skip(1) {
-        if c == '\n' {
-            return i; // an unclosed text ends with its line
-        }
-        if escaped {
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
-        } else if c == quote {
-            return i + 1;
-        }
-    }
-    rest.len()
+    layout(&highlight::data(text), font, p, errors)
 }
 
 pub fn highlight_csharp(text: &str, font: FontId, p: &Palette, errors: &[usize]) -> LayoutJob {
-    let mut j = Job {
-        job: LayoutJob::default(),
-        font,
-        line: 1,
-        errors,
-        err_bg: p.error_bg,
-        last: p.text,
-    };
-    let mut i = 0;
-    // the word before: `class Name`, `struct Name`, `new Name` name a type
-    let mut after_type_kw = false;
-    while let Some(c) = text[i..].chars().next() {
-        let rest = &text[i..];
-        let ident = |c: char| c.is_alphanumeric() || c == '_';
-        let (n, color) = if rest.starts_with("//") {
-            (rest.find('\n').unwrap_or(rest.len()), p.comment)
-        } else if rest.starts_with("/*") {
-            (rest.find("*/").map_or(rest.len(), |k| k + 2), p.comment)
-        } else if c == '"' || c == '\'' {
-            (quoted_len(rest), p.string)
-        } else if c.is_ascii_digit() {
-            (
-                take_while(rest, |c| c.is_ascii_alphanumeric() || c == '.'),
-                p.number,
-            )
-        } else if ident(c) || c == '@' {
-            let n = c.len_utf8() + take_while(&rest[c.len_utf8()..], ident);
-            let word = rest[..n].trim_start_matches('@');
-            let next = rest[n..].trim_start_matches([' ', '\t']).chars().next();
-            let color = if CS_KEYWORDS.contains(&word) {
-                p.keyword
-            } else if CS_TYPES.contains(&word) || after_type_kw {
-                p.ty
-            } else if next == Some('(') {
-                p.func
-            } else if word.starts_with(char::is_uppercase) && matches!(next, Some('.' | ' ')) {
-                p.ty
-            } else {
-                p.text
-            };
-            after_type_kw = matches!(word, "class" | "struct" | "enum" | "new");
-            (n, color)
-        } else if c.is_whitespace() {
-            (take_while(rest, char::is_whitespace), p.text)
-        } else if "{}()[];,.".contains(c) {
-            (c.len_utf8(), p.punct)
-        } else {
-            (c.len_utf8(), p.op)
-        };
-        if !c.is_whitespace() && !ident(c) && c != '@' {
-            after_type_kw = false;
-        }
-        j.push(&rest[..n], color);
-        i += n;
-    }
-    j.job
+    layout(&highlight::csharp(text), font, p, errors)
 }

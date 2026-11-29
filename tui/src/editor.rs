@@ -2,7 +2,7 @@
 //! syntax highlighting, error lines, `/` search, digraphs and word completion.
 
 use crate::ascii;
-use crate::highlight::{self, HEADERS, KEYWORDS, Tok};
+use crate::highlight::{self, HEADERS, KEYWORDS, Tok, TokStyle};
 use crate::theme::Theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
