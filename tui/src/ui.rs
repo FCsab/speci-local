@@ -2,13 +2,14 @@
 
 use crate::app::{App, LineKind, Overlay, Pane, Tool, View};
 use crate::ascii;
-use crate::code::{CodePane, Source};
+use crate::code::CodePane;
 use crate::input::Input;
 use crate::nslayout::{self, Focus, Tag, wrap};
 use crate::stuki::Menu;
 use crate::theme::Theme;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use speci_local::csharp::Inputs;
 use speci_local::eval::{Step, StepKind};
 
 type Ln = Line<'static>;
@@ -698,7 +699,7 @@ fn draw_eval(f: &mut Frame<'_>, app: &mut App, area: Rect) {
 
 /// The program, the console input, the expected output and the output.
 fn code_rects(area: Rect, app: &App) -> [Option<Rect>; 4] {
-    let console = app.code.source == Source::Console;
+    let console = app.code.source == Inputs::Console;
     let single = app.zoom || area.height < 14 || area.width < 70;
     let input_column = |r: Rect| -> [Rect; 2] {
         Layout::vertical([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(r)
@@ -733,7 +734,7 @@ fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let th = app.theme;
     let single = rects.iter().filter(|r| r.is_some()).count() <= 2
         && (app.zoom || area.height < 14 || area.width < 70);
-    let console = app.code.source == Source::Console;
+    let console = app.code.source == Inputs::Console;
     let overlay_none = matches!(app.overlay, Overlay::None | Overlay::Line(..));
     let nav = |p: CodePane| -> String {
         let all: Vec<(CodePane, &str, &str)> = [

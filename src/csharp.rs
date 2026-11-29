@@ -27,6 +27,24 @@ pub enum Inputs {
     Console,
 }
 
+impl Inputs {
+    /// For the status bar and the toggles.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Test => "test values",
+            Self::Console => "console",
+        }
+    }
+
+    /// The other one of the two.
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Test => Self::Console,
+            Self::Console => Self::Test,
+        }
+    }
+}
+
 pub struct Output {
     pub code: String,
     /// Things that could not be translated or were guessed.
@@ -244,6 +262,48 @@ pub fn same_output(expected: &str, actual: &str) -> bool {
             .to_string()
     };
     norm(expected) == norm(actual)
+}
+
+/// What the console program prints for a test case, kept until the specification, the test case
+/// or the line layout changes: the windows ask for it on every frame.
+#[derive(Default)]
+pub struct Expected {
+    cache: Option<(u64, Result<String, String>)>,
+}
+
+impl Expected {
+    /// The expected output of `test` under `spec`, or why there is none.
+    pub fn get(&mut self, spec: &str, test: &str, layout: &IoLayout) -> Result<String, String> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        (spec, test, layout).hash(&mut h);
+        let key = h.finish();
+        if let Some((k, r)) = &self.cache
+            && *k == key
+        {
+            return r.clone();
+        }
+        let r = crate::parser::parse(spec)
+            .map_err(|d| format!("the specification has errors ({})", d[0].title))
+            .and_then(|s| console_output_with(&s, test, layout));
+        self.cache = Some((key, r.clone()));
+        r
+    }
+
+    /// Did the program print the expected output? `None` while there is nothing to compare.
+    pub fn verdict(
+        &mut self,
+        spec: &str,
+        test: &str,
+        layout: &IoLayout,
+        printed: &str,
+    ) -> Option<bool> {
+        if printed.trim().is_empty() {
+            return None;
+        }
+        let expected = self.get(spec, test, layout).ok()?;
+        Some(same_output(&expected, printed))
+    }
 }
 
 // ------------------------------------------------------------------------------ carbon

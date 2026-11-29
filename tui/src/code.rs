@@ -7,47 +7,6 @@ use speci_local::csharp::{self, Converted, Inputs};
 use speci_local::dotnet::{self, Msg, Run};
 use speci_local::file::CodeCfg;
 use speci_local::ioplan::IoLayout;
-use std::hash::{Hash, Hasher};
-
-/// Where the program gets its input.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Source {
-    /// The values of the selected test case, written into the program.
-    #[default]
-    Test,
-    /// Read from the console.
-    Console,
-}
-
-impl Source {
-    pub const fn inputs(self) -> Inputs {
-        match self {
-            Self::Test => Inputs::Test,
-            Self::Console => Inputs::Console,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Test => "test values",
-            Self::Console => "console",
-        }
-    }
-
-    pub const fn from_inputs(i: Inputs) -> Self {
-        match i {
-            Inputs::Test => Self::Test,
-            Inputs::Console => Self::Console,
-        }
-    }
-
-    pub const fn other(self) -> Self {
-        match self {
-            Self::Test => Self::Console,
-            Self::Console => Self::Test,
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CodePane {
@@ -64,7 +23,7 @@ const INPUT_ID: u64 = 3;
 pub struct Code {
     pub ed: Editor,
     pub input: Editor,
-    pub source: Source,
+    pub source: Inputs,
     /// Input, Process and Output are functions of their own.
     pub functions: bool,
     /// Where the console program breaks its input and output into lines (read from the project
@@ -92,9 +51,9 @@ pub struct Code {
     run: Option<Run>,
     /// The expected output of the selected test case, for the specification and test it was
     /// made from (the hash).
-    expected: Option<(u64, Result<String, String>)>,
+    expected: csharp::Expected,
     /// (source, test case) the program was last made for.
-    pub key: Option<(Source, usize)>,
+    pub key: Option<(Inputs, usize)>,
 }
 
 impl Default for Code {
@@ -108,7 +67,7 @@ impl Code {
         Self {
             ed: Editor::new(Lang::Csharp, CODE_ID, ""),
             input: Editor::new(Lang::Plain, INPUT_ID, ""),
-            source: Source::Test,
+            source: Inputs::Test,
             functions: false,
             layout: IoLayout::default(),
             saved_cfg: CodeCfg::default(),
@@ -124,7 +83,7 @@ impl Code {
             notes: vec![],
             tried: false,
             run: None,
-            expected: None,
+            expected: csharp::Expected::default(),
             key: None,
         }
     }
@@ -150,7 +109,7 @@ impl Code {
     /// The settings the project file keeps.
     pub fn cfg(&self) -> CodeCfg {
         CodeCfg {
-            source: self.source.inputs(),
+            source: self.source,
             functions: self.functions,
             layout: self.layout.clone(),
         }
@@ -174,12 +133,12 @@ impl Code {
         self.run = None;
         // a project without settings has the default ones
         let cfg = CodeCfg::from_line(settings);
-        self.source = Source::from_inputs(cfg.source);
+        self.source = cfg.source;
         self.functions = cfg.functions;
         self.layout = cfg.layout.clone();
         self.saved_cfg = cfg;
         self.key = None;
-        if self.source == Source::Test && self.focus == CodePane::Input {
+        if self.source == Inputs::Test && self.focus == CodePane::Input {
             self.focus = CodePane::Editor;
         }
         let text = text.unwrap_or_default();
@@ -231,7 +190,7 @@ impl Code {
         if self.run.is_some() {
             return;
         }
-        let console = self.source == Source::Console;
+        let console = self.source == Inputs::Console;
         let input = if console {
             self.input.text()
         } else {
@@ -285,29 +244,16 @@ impl Code {
 
     /// What the console program prints for the test case `test`.
     pub fn expected(&mut self, spec: &str, test: &str) -> Result<String, String> {
-        let mut h = std::hash::DefaultHasher::new();
-        (spec, test).hash(&mut h);
-        let key = h.finish();
-        if let Some((k, r)) = &self.expected
-            && *k == key
-        {
-            return r.clone();
-        }
-        let layout = self.layout.clone();
-        let r = speci_local::parse(spec)
-            .map_err(|d| format!("the specification has errors ({})", d[0].title))
-            .and_then(|s| csharp::console_output_with(&s, test, &layout));
-        self.expected = Some((key, r.clone()));
-        r
+        self.expected.get(spec, test, &self.layout)
     }
 
     /// Did the last run print the expected output? `None` while there is nothing to compare.
     pub fn verdict(&mut self, spec: &str, test: &str) -> Option<bool> {
-        if self.source != Source::Console || self.run.is_some() || self.output.trim().is_empty() {
+        if self.source != Inputs::Console || self.run.is_some() {
             return None;
         }
-        let expected = self.expected(spec, test).ok()?;
-        Some(csharp::same_output(&expected, &self.output))
+        self.expected
+            .verdict(spec, test, &self.layout, &self.output)
     }
 }
 

@@ -15,39 +15,11 @@ use eframe::egui::{self, Id, Margin, RichText};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// Where the program gets its input.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default, Debug)]
-pub enum Source {
-    /// The values of the selected test case, written into the program.
-    #[default]
-    Test,
-    /// Read from the console.
-    Console,
-}
-
-impl From<Inputs> for Source {
-    fn from(i: Inputs) -> Source {
-        match i {
-            Inputs::Test => Source::Test,
-            Inputs::Console => Source::Console,
-        }
-    }
-}
-
-impl From<Source> for Inputs {
-    fn from(s: Source) -> Inputs {
-        match s {
-            Source::Test => Inputs::Test,
-            Source::Console => Inputs::Console,
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Code {
     pub text: String,
-    pub source: Source,
+    pub source: Inputs,
     /// The program has its Input, Process and Output as functions of their own.
     pub functions: bool,
     /// The settings as they are in the saved file.
@@ -86,11 +58,11 @@ pub struct Code {
     send: String,
     /// (source, test case) the text was last made for.
     #[serde(skip)]
-    key: Option<(Source, usize)>,
+    key: Option<(Inputs, usize)>,
     /// The expected output of the selected test case, for the specification and test it was
     /// made from (the hash).
     #[serde(skip)]
-    expected: Option<(u64, Result<String, String>)>,
+    expected: csharp::Expected,
     /// The inputs and the outputs of the specification (the hash it was read from); `None`: it
     /// has errors.
     #[serde(skip)]
@@ -118,7 +90,7 @@ impl Code {
     /// The settings the project file keeps.
     pub(super) fn cfg(&self) -> CodeCfg {
         CodeCfg {
-            source: self.source.into(),
+            source: self.source,
             functions: self.functions,
             layout: self.layout.clone(),
         }
@@ -137,7 +109,7 @@ impl App {
         self.code_stop();
         // a project without settings (or with unreadable ones) has the default ones
         let cfg = CodeCfg::from_line(settings.as_deref());
-        self.code.source = cfg.source.into();
+        self.code.source = cfg.source;
         self.code.functions = cfg.functions;
         self.code.layout = cfg.layout.clone();
         self.code.saved_cfg = cfg;
@@ -186,11 +158,11 @@ impl App {
                 to_stuki = true;
             }
             ui.separator();
-            ui.selectable_value(&mut self.code.source, Source::Test, "Test values")
+            ui.selectable_value(&mut self.code.source, Inputs::Test, "Test values")
                 .on_hover_text(
                     "The values of the selected test case are written into the program, which prints its results",
                 );
-            ui.selectable_value(&mut self.code.source, Source::Console, "Console")
+            ui.selectable_value(&mut self.code.source, Inputs::Console, "Console")
                 .on_hover_text(
                     "The program reads its input from the console and prints its results",
                 );
@@ -201,7 +173,7 @@ impl App {
                     "Input, Process and Output as functions of their own\n(Main declares the variables and calls them)",
                 )
                 .changed();
-            let console = self.code.source == Source::Console;
+            let console = self.code.source == Inputs::Console;
             let friendly = ui
                 .add_enabled_ui(console, |ui| {
                     ui.toggle_value(&mut self.code.layout.friendly, "Friendly")
@@ -301,7 +273,7 @@ impl App {
             &self.doc.title,
             &self.stuki.program,
             &test,
-            self.code.source.into(),
+            self.code.source,
             &self.code.layout,
             self.code.functions,
         ) {
@@ -345,7 +317,7 @@ impl App {
         if self.code.run.is_some() {
             return;
         }
-        let console = self.code.source == Source::Console;
+        let console = self.code.source == Inputs::Console;
         let input = if console {
             self.code.stdin.clone()
         } else {
@@ -412,7 +384,7 @@ impl App {
             .default_size(if self.narrow { 220.0 } else { 260.0 })
             .show(ui, |ui| self.code_io(ui));
         // how the console program breaks its input and output into lines (a phone has no room)
-        if !self.narrow && self.code.source == Source::Console {
+        if !self.narrow && self.code.source == Inputs::Console {
             let mut changed = false;
             egui::Panel::right("code-lines")
                 .frame(pane)
@@ -556,7 +528,7 @@ impl App {
 
     /// Output of the program, and (in the console mode) its input.
     fn code_io(&mut self, ui: &mut egui::Ui) {
-        let console = self.code.source == Source::Console;
+        let console = self.code.source == Inputs::Console;
         let running = self.code.run.is_some();
         ui.horizontal(|ui| {
             pane_title(ui, I_RUN, "Output");
@@ -704,38 +676,21 @@ impl App {
 
     /// What the console program prints for the selected test case.
     pub(super) fn expected_output(&mut self) -> Result<String, String> {
-        use std::hash::{Hash, Hasher};
-        let test = self
-            .doc
-            .tests
-            .get(self.current)
-            .cloned()
-            .unwrap_or_default();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&self.doc.spec, &test, &self.code.layout).hash(&mut h);
-        let key = h.finish();
-        if let Some((k, r)) = &self.code.expected
-            && *k == key
-        {
-            return r.clone();
-        }
-        let r = crate::parser::parse(&self.doc.spec)
-            .map_err(|d| format!("the specification has errors ({})", d[0].title))
-            .and_then(|s| csharp::console_output_with(&s, &test, &self.code.layout));
-        self.code.expected = Some((key, r.clone()));
-        r
+        let test = self.doc.tests.get(self.current).map_or("", String::as_str);
+        self.code
+            .expected
+            .get(&self.doc.spec, test, &self.code.layout)
     }
 
     /// Did the last run print the expected output? `None` while there is nothing to compare.
     pub(super) fn code_verdict(&mut self) -> Option<bool> {
-        if self.code.source != Source::Console
-            || self.code.run.is_some()
-            || self.code.output.trim().is_empty()
-        {
+        if self.code.source != Inputs::Console || self.code.run.is_some() {
             return None;
         }
-        let expected = self.expected_output().ok()?;
-        Some(csharp::same_output(&expected, &self.code.output))
+        let test = self.doc.tests.get(self.current).map_or("", String::as_str);
+        self.code
+            .expected
+            .verdict(&self.doc.spec, test, &self.code.layout, &self.code.output)
     }
 
     /// One more line for the running program.

@@ -717,7 +717,7 @@ fn csharp_editing_indents_and_tabs() {
 #[test]
 fn a_test_case_change_rewrites_an_unedited_program() {
     let mut a = code_app();
-    assert_eq!(a.code.key, Some((crate::code::Source::Test, 0)));
+    assert_eq!(a.code.key, Some((speci_local::csharp::Inputs::Test, 0)));
     // a new test case (it is selected) has no values yet: the program can't be written for it
     keys(&mut a, "<Space>1<Space>t");
     assert_eq!((a.doc.tests.len(), a.current), (2, 1));
@@ -884,7 +884,7 @@ fn functions_setting_is_saved_with_the_project_and_set_again() {
     assert!(a.code.dirty());
     assert!(render(&mut a, 150, 40).contains("functions"));
     keys(&mut a, "<Space>m");
-    assert_eq!(a.code.source, crate::code::Source::Console);
+    assert_eq!(a.code.source, speci_local::csharp::Inputs::Console);
     keys(&mut a, &format!(":w {}<CR>", f.display()));
     assert!(!a.code.dirty());
     let text = std::fs::read_to_string(&f).unwrap();
@@ -893,7 +893,7 @@ fn functions_setting_is_saved_with_the_project_and_set_again() {
 
     let mut b = App::new(true);
     b.load(&f);
-    assert!(b.code.functions && b.code.source == crate::code::Source::Console);
+    assert!(b.code.functions && b.code.source == speci_local::csharp::Inputs::Console);
     assert!(!b.code.text().contains("// speci-local"));
     assert!(!b.code.dirty());
     // :functions off keeps an edited program and says so

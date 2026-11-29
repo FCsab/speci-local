@@ -767,7 +767,7 @@ fn convert_dialog_converts_links() {
 #[test]
 fn friendly_toggle_changes_the_program_and_is_saved() {
     let mut h = code_harness();
-    h.state_mut().code.source = crate::app::code::Source::Console;
+    h.state_mut().code.source = crate::csharp::Inputs::Console;
     h.state_mut().code_convert();
     assert!(!h.state().code.text.contains("IsInputRedirected"));
     h.state_mut().code.layout.friendly = true;
@@ -922,7 +922,7 @@ fn code_settings_are_saved_with_the_project_and_set_again() {
     let mut h2 = harness([1360.0, 900.0]);
     h2.state_mut().load(&path);
     assert!(h2.state().code.functions);
-    assert!(h2.state().code.source == super::code::Source::Console);
+    assert!(h2.state().code.source == crate::csharp::Inputs::Console);
     assert!(!h2.state().code.layout.is_default());
     assert_eq!(h2.state().code.text, h.state().code.text);
     assert!(!h2.state().code.text.contains("// speci-local"));

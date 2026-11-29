@@ -3,10 +3,10 @@
 
 use super::{App, EdReq, LineKind, Overlay, Pane, Pending, Tool};
 use crate::clip;
-use crate::code::{self, CodePane, Source};
+use crate::code::{self, CodePane};
 use crate::editor::Editor;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use speci_local::csharp::{self, ConvertError};
+use speci_local::csharp::{self, ConvertError, Inputs};
 use std::fmt::Write;
 
 impl App {
@@ -22,7 +22,7 @@ impl App {
     /// The panes `Tab` goes through: the console input only exists in the console mode.
     pub fn code_panes(&self) -> Vec<CodePane> {
         let mut v = vec![CodePane::Editor];
-        if self.code.source == Source::Console {
+        if self.code.source == Inputs::Console {
             v.push(CodePane::Input);
         }
         v.push(CodePane::Output);
@@ -124,7 +124,7 @@ impl App {
             &self.doc.title,
             &self.stuki.program,
             &test,
-            self.code.source.inputs(),
+            self.code.source,
             &self.code.layout,
             self.code.functions,
         ) {
@@ -154,9 +154,9 @@ impl App {
         }
     }
 
-    pub fn code_set_source(&mut self, s: Source) {
+    pub fn code_set_source(&mut self, s: Inputs) {
         self.code.source = s;
-        if s == Source::Test && self.code.focus == CodePane::Input {
+        if s == Inputs::Test && self.code.focus == CodePane::Input {
             self.code.focus = CodePane::Editor;
         }
         self.code.key = Some((s, self.current));
@@ -189,7 +189,7 @@ impl App {
     pub fn code_set_friendly(&mut self, on: bool) {
         self.code.layout.friendly = on;
         let word = if on { "on" } else { "off" };
-        if self.code.source != Source::Console {
+        if self.code.source != Inputs::Console {
             self.code.status = format!(
                 "Friendly {word}: it only applies when the program reads the console (Space m)"
             );

@@ -6,7 +6,7 @@ mod convert_tool;
 pub use convert_tool::MENU as CONVERT_MENU;
 
 use crate::clip;
-use crate::code::{Code, CodePane, Source};
+use crate::code::{Code, CodePane};
 use crate::editor::{Editor, Lang, Req as EdReq};
 use crate::files::{Browser, Chosen, Kind};
 use crate::input::{In, Input};
@@ -15,6 +15,7 @@ use crate::stuki::{Req as StReq, Stuki};
 use crate::theme::Theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use speci_local::convert::Op;
+use speci_local::csharp::Inputs;
 use speci_local::diag::{Diagnostic, Pane as DiagPane};
 use speci_local::eval::Trace;
 use speci_local::file::{
@@ -1109,8 +1110,8 @@ impl App {
                 self.code_convert();
             }
             "mode" => match arg.chars().next() {
-                Some('t' | 'T') => self.code_set_source(Source::Test),
-                Some('c' | 'C') => self.code_set_source(Source::Console),
+                Some('t' | 'T') => self.code_set_source(Inputs::Test),
+                Some('c' | 'C') => self.code_set_source(Inputs::Console),
                 _ => self.code_set_source(self.code.source.other()),
             },
             "functions" | "fn" => match arg {
