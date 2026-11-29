@@ -83,7 +83,7 @@ pub fn scan_symbols(src: &str) -> Vec<Item> {
             let skip = if after_t.starts_with('∈') {
                 '∈'.len_utf8()
             } else {
-                after_t.find(' ').unwrap() + 1
+                "in ".len()
             };
             let ty_pos = src.len() - after_t.len() + skip;
             add(item(w, w, &format!("∈ {}", tail(ty_pos)), Kind::Var));

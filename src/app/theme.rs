@@ -40,7 +40,7 @@ pub(crate) fn fonts(ctx: &egui::Context) {
 
 pub(super) fn theme(ctx: &egui::Context, font: f32) {
     ctx.all_styles_mut(|s| {
-        for (ts, f) in s.text_styles.iter_mut() {
+        for (ts, f) in &mut s.text_styles {
             f.size = match ts {
                 TextStyle::Heading => font + 4.0,
                 TextStyle::Small => (font * 0.72).max(10.0),

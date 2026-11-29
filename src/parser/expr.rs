@@ -30,12 +30,12 @@ impl Parser<'_> {
         let e = self.expr()?;
         if self.peek().tok != Tok::Eof {
             let mut d = self.unexpected("`and`, `or`, `->` or the end of the condition");
-            if !matches!(self.peek().tok, Tok::Sym(")")) {
+            if matches!(self.peek().tok, Tok::Sym(")")) {
+                d = d.explain("This `)` has no matching `(`.");
+            } else {
                 d = d
                     .explain("The condition before this point is already complete.")
                     .hint("If this starts another condition, join them with `and` (or `és`).");
-            } else {
-                d = d.explain("This `)` has no matching `(`.");
             }
             return Err(d);
         }
@@ -103,7 +103,9 @@ impl Parser<'_> {
             return Err(self.unexpected("an operator"));
         }
         if ops.is_empty() {
-            return Ok(operands.pop().unwrap());
+            return operands
+                .pop()
+                .ok_or_else(|| self.unexpected("an expression"));
         }
         Ok(self.mk(start, ExprKind::Cmp(operands, ops)))
     }
@@ -326,7 +328,7 @@ impl Parser<'_> {
             )));
         }
         if commas == 0 {
-            return match slots.pop().unwrap() {
+            return match slots.pop().flatten() {
                 Some(mut e) => {
                     e.start = start;
                     e.end = self.last_end();

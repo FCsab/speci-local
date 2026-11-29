@@ -241,7 +241,7 @@ impl Gen<'_> {
                 }
             })
             .find(|n| !self.taken.contains(n) && !self.locals.iter().any(|(l, _)| l == n))
-            .unwrap()
+            .unwrap_or_else(|| base.to_string())
     }
 
     /// Declare a local variable of the current structogram (once; never inputs or outputs).

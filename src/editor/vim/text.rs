@@ -273,7 +273,7 @@ pub(super) fn search(t: &[char], p: usize, word: &[char], fwd: bool, n: usize) -
                 .iter()
                 .rev()
                 .find(|&&h| h < q)
-                .unwrap_or(hits.last().unwrap())
+                .unwrap_or(&hits[hits.len() - 1])
         };
     }
     Some(q)

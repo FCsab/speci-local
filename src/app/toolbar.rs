@@ -29,7 +29,7 @@ impl App {
             Act::Open => self.file_open(),
             // structograms: a picture to paste into documents; Shift-click: the project as a text line
             Act::Copy if self.tool == Tool::Stuki && !shift => {
-                self.stuki.copy_image(ui.ctx(), None)
+                self.stuki.copy_image(ui.ctx(), None);
             }
             Act::Copy if self.tool == Tool::Stuki => self.stuki.copy_project(ui.ctx()),
             Act::Copy if self.tool == Tool::Code => self.code_copy(ui.ctx()),
@@ -264,7 +264,7 @@ impl App {
                 self.right_buttons(ui);
                 // the title gets what is left
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    self.title(ui, 260.0)
+                    self.title(ui, 260.0);
                 });
             });
         });
@@ -273,7 +273,7 @@ impl App {
         } else if !one_row {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.right_buttons(ui)
+                    self.right_buttons(ui);
                 })
             });
         }

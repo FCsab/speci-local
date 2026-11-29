@@ -666,6 +666,10 @@ impl Parser<'_> {
 
     fn statement(&mut self, pos: usize, limit: usize, top: bool) -> Res<(Vec<Node>, usize)> {
         let s = self.s;
+        // a statement starts inside its block (an unterminated literal can run past the end)
+        if pos >= limit.min(s.len()) {
+            return Err("the program ends in the middle of a statement".into());
+        }
         let word = peek_word(s, pos).unwrap_or_default();
         match word.as_str() {
             "if" => {
@@ -980,6 +984,10 @@ impl Parser<'_> {
         if let Some(i) = cases.iter().position(|c| c.cond.is_none()) {
             let d = cases.remove(i);
             cases.push(d);
+        }
+        // a switch without a single case does nothing (and the file format has no such node)
+        if cases.is_empty() {
+            return Ok((vec![], close + 1));
         }
         Ok((vec![node(Kind::Switch { cases })], close + 1))
     }

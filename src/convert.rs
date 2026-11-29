@@ -183,7 +183,7 @@ fn decode(input: &str) -> Result<Converted, String> {
     let t = input.trim();
     let json = compact::web_link_json(t)
         .ok_or("This is not a link with data=… in it.")?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.clone())?;
     let v: serde_json::Value =
         serde_json::from_str(&json).map_err(|e| format!("The link's data is not JSON: {e}"))?;
     if let Some(spec) = v.get("specification").and_then(|s| s.as_str()) {

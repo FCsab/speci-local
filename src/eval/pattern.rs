@@ -42,7 +42,10 @@ impl Eval<'_> {
                 .doc("ch06-05-select.html").explain(format!("No `{var}` ≥ {b} satisfies `{}` (searched a million values).", self.t(&args[0])))
                 .hint("SELECT assumes a match exists. Prove it in the precondition (e.g. `∃i∈[1..n]:(…)`), or use SEARCH if it may not exist."));
         }
-        let end = self.int(hi.unwrap(), env, "The range end")?;
+        let Some(hi) = hi else {
+            return Err(self.err(e, format!("{name} needs a range `from..to`")));
+        };
+        let end = self.int(hi, env, "The range end")?;
         self.check_range(e, b, end)?;
         let at = |env: &mut Env, i: i64| {
             set(env, var, Value::Int(i));
@@ -173,6 +176,7 @@ impl Eval<'_> {
                         Some((_, bv)) => {
                             let ord = match (&v, bv) {
                                 (Value::Str(p), Value::Str(q)) => p.cmp(q),
+                                (Value::Int(p), Value::Int(q)) => p.cmp(q),
                                 _ if v.is_num() && bv.is_num() => {
                                     v.num().partial_cmp(&bv.num()).unwrap_or(Ordering::Equal)
                                 }
@@ -195,7 +199,7 @@ impl Eval<'_> {
                     (None, true) => Ok(Value::Tuple(vec![Value::Bool(false), Value::Undef, Value::Undef], names)),
                     (None, false) => Err(self
                         .err(e, format!("{name} over an empty range ({b}..{end})"))
-                        .doc("ch06-03-max-min.html").explain(format!("{name} needs at least one element, but the range `{}..{}` is empty for this test case.", self.t(lo), self.t(hi.unwrap())))
+                        .doc("ch06-03-max-min.html").explain(format!("{name} needs at least one element, but the range `{}..{}` is empty for this test case.", self.t(lo), self.t(hi)))
                         .hint(format!("Require a non-empty range in the precondition (e.g. `n>0`), or use COND{name} if the range may be empty."))),
                 }
             }

@@ -285,7 +285,7 @@ fn preview(tag: Tag) -> Diagram {
     match &mut n.kind {
         Kind::Statement(t) => *t = Rich::plain("statement"),
         Kind::If { cond, .. } | Kind::While { cond, .. } | Kind::Repeat { cond, .. } => {
-            *cond = Rich::plain("cond")
+            *cond = Rich::plain("cond");
         }
         Kind::Switch { cases } => {
             for (i, c) in cases.iter_mut().enumerate() {

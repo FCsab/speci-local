@@ -113,7 +113,7 @@ impl App {
                     cancel,
                     rx,
                     started: now,
-                })
+                });
             }
             Err(e) => self.status = format!("Could not start the evaluation: {e}"),
         }
@@ -131,7 +131,7 @@ impl App {
                 return;
             }
         };
-        let job = self.job.take().unwrap();
+        let Some(job) = self.job.take() else { return };
         self.trace = r.trace;
         match r.outcomes {
             Err(d) => {

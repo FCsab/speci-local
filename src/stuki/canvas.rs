@@ -416,7 +416,7 @@ impl Stuki {
             self.last_text = Some(tb.key);
             match tb.key {
                 TextKey::Name(d) | TextKey::Vars(d) | TextKey::Ret(d) => {
-                    self.focus_diagram = Some(d)
+                    self.focus_diagram = Some(d);
                 }
                 k => self.selected = self.program.owner(k),
             }

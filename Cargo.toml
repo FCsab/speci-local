@@ -40,6 +40,28 @@ lossy_float_literal = "warn"
 rest_pat_in_fully_bound_structs = "warn"
 # `Instant - Duration` panics when it underflows (timers in the dotnet runner and the UI)
 unchecked_time_subtraction = "warn"
+# stricter style, all enforced by CI
+manual_let_else = "warn"
+cloned_instead_of_copied = "warn"
+needless_continue = "warn"
+inefficient_to_string = "warn"
+redundant_else = "warn"
+unnested_or_patterns = "warn"
+match_wildcard_for_single_variants = "warn"
+checked_conversions = "warn"
+flat_map_option = "warn"
+needless_raw_string_hashes = "warn"
+string_add_assign = "warn"
+trivially_copy_pass_by_ref = "warn"
+semicolon_if_nothing_returned = "warn"
+explicit_iter_loop = "warn"
+implicit_clone = "warn"
+manual_assert = "warn"
+single_char_pattern = "warn"
+if_not_else = "warn"
+# a failure is reported, not unwrapped (tests may unwrap: see clippy.toml)
+unwrap_used = "warn"
+expect_used = "warn"
 
 [package]
 name = "speci-local"

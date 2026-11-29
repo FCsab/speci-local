@@ -216,7 +216,7 @@ impl Rich {
                             match k.trim().to_ascii_lowercase().as_str() {
                                 "color" => cur.color = parse_color(v).or(cur.color),
                                 "background-color" | "background" => {
-                                    cur.bg = parse_color(v).or(cur.bg)
+                                    cur.bg = parse_color(v).or(cur.bg);
                                 }
                                 _ => {}
                             }

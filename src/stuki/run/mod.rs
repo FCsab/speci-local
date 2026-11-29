@@ -184,7 +184,8 @@ impl Runner {
                 src: c.src,
                 ..spec.clone()
             },
-            main: main_routine.expect("the main structogram"),
+            main: main_routine
+                .ok_or_else(|| Verdict::failed("There is no structogram to run", None))?,
             routines,
         })
     }

@@ -103,7 +103,7 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.symbol_buttons(ui, true);
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        pane_title(ui, I_SPEC, "Specification")
+                        pane_title(ui, I_SPEC, "Specification");
                     });
                 });
             });
@@ -250,7 +250,7 @@ impl App {
                 }
                 if !self.narrow {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        pane_title(ui, I_DATA, "Test cases")
+                        pane_title(ui, I_DATA, "Test cases");
                     });
                 }
             });

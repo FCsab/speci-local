@@ -155,10 +155,12 @@ impl Eval<'_> {
             return answer;
         }
         let spec = self.spec;
-        let (name, f) = spec
-            .funcs
-            .get_key_value(name)
-            .expect("checked by the parser");
+        let Some((name, f)) = spec.funcs.get_key_value(name) else {
+            return Err(self.err(
+                e,
+                format!("`{name}` is not a function of the specification"),
+            ));
+        };
         if self.depth > MAX_DEPTH {
             return Err(self
                 .err(e, format!("`{name}` calls itself too deeply"))

@@ -391,7 +391,7 @@ fn general_sum_needs_an_operation() {
     assert!(err("s=SZUMMA(i=1..n, t[i], 0, 5)").contains("operator"));
     assert!(err("s=SZUMMA(i=1..n, t[i], 0, nincs)").contains("nincs"));
     // a function with one parameter can't combine two values
-    assert!(err("s=SZUMMA(i=1..n, t[i], 0, f)").contains("f"));
+    assert!(err("s=SZUMMA(i=1..n, t[i], 0, f)").contains('f'));
 }
 
 #[test]

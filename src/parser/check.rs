@@ -322,7 +322,7 @@ fn unused_in_post(spec: &Spec, diags: &mut Vec<Diagnostic>) {
             }
             ExprKind::Call(n, _) => todo.push(n.as_str()),
             _ => {}
-        })
+        });
     };
     collect(&spec.post, &mut fn_todo);
     while let Some(f) = fn_todo.pop() {

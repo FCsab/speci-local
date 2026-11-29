@@ -566,7 +566,7 @@ impl<'a> Gen<'a> {
     }
 
     fn fresh(&mut self, base: &str) -> String {
-        let name = (1..)
+        let name = (1u64..)
             .map(|n| {
                 if n == 1 {
                     base.to_string()
@@ -575,7 +575,7 @@ impl<'a> Gen<'a> {
                 }
             })
             .find(|n| !self.taken.contains(n))
-            .unwrap();
+            .unwrap_or_else(|| base.to_string());
         self.taken.insert(name.clone());
         name
     }
@@ -1582,7 +1582,7 @@ impl<'a> Gen<'a> {
             let ir = self.lower(&program.diagrams[k].body);
             irs.insert(k, ir);
         }
-        for d in program.diagrams.iter() {
+        for d in &program.diagrams {
             for item in d.variables.text.split([',', ';', '\n']) {
                 self.taken
                     .insert(item.split(':').next().unwrap_or("").trim().to_string());
@@ -2089,7 +2089,9 @@ impl<'a> Gen<'a> {
         }
         for (k, (t, value, n)) in lead.iter().enumerate() {
             if merged[k] {
-                let ty = vars.iter().find(|v| v.name == *n).unwrap().ty.clone();
+                let Some(ty) = vars.iter().find(|v| v.name == *n).map(|v| v.ty.clone()) else {
+                    continue;
+                };
                 let value = self.ex_want(value, 0, &ty);
                 self.vars.insert(n.to_string(), ty.clone());
                 self.line(&format!("{} {} = {value};", self.cs(&ty), id(n)));
@@ -2935,14 +2937,7 @@ class Program
                         !output.contains("ReadLine") && !output.contains(" = new "),
                         "{what}"
                     );
-                    if !functions {
-                        // the work is in `Main`, in its section
-                        assert!(!code.contains("static void Input"), "{what}");
-                        assert!(
-                            output.contains("Console.Write") || output.contains("// "),
-                            "{what}"
-                        );
-                    } else {
+                    if functions {
                         // `Main` only calls, and declares nothing it does not pass on
                         assert!(input.trim().starts_with("Input("), "{what}");
                         assert!(process.trim().starts_with("Process("), "{what}");
@@ -2954,6 +2949,13 @@ class Program
                                 "{what}"
                             );
                         }
+                    } else {
+                        // the work is in `Main`, in its section
+                        assert!(!code.contains("static void Input"), "{what}");
+                        assert!(
+                            output.contains("Console.Write") || output.contains("// "),
+                            "{what}"
+                        );
                     }
                 }
             }
