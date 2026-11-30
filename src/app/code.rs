@@ -148,10 +148,10 @@ impl App {
             if ui
                 .add_enabled(
                     !self.code.text.trim().is_empty(),
-                    egui::Button::new(format!("{I_STUKI}  To structogram")),
+                    egui::Button::new(format!("{I_STUKI}  To Stuki")),
                 )
                 .on_hover_text(
-                    "Turn the C# program's methods into structograms on the Stuki tab\n(replaces the current ones; Ctrl+Z there undoes it)",
+                    "Turn the C# program's methods into structograms on the Stuki tab: the input and output as\nIn: / Out:, redirected console checks resolved (replaces the current ones; Ctrl+Z there undoes it)",
                 )
                 .clicked()
             {
@@ -247,11 +247,17 @@ impl App {
     /// The C# program's methods become structograms (the Stuki tab's ones are replaced; Ctrl+Z
     /// there undoes it).
     pub(super) fn code_to_stuki(&mut self) {
-        match crate::stuki::from_csharp::from_csharp(&self.code.text) {
+        // with the specification the structograms speak its language and name its variables
+        let ctx = crate::parser::parse(&self.doc.spec).map_or_else(
+            |_| crate::stuki::from_csharp::Context::default(),
+            |s| crate::stuki::from_csharp::Context::from_spec(&s),
+        );
+        match crate::stuki::from_csharp::from_csharp_with(&self.code.text, &ctx) {
             Ok(c) => {
                 let msg = format!(
-                    "Structograms built from the C# program ({}); Ctrl+Z undoes",
-                    c.methods.join(", ")
+                    "Structograms built from the C# program ({}){}; Ctrl+Z undoes",
+                    c.methods.join(", "),
+                    c.unrunnable_note()
                 );
                 self.stuki.replace(c.program, msg);
                 self.tool = Tool::Stuki;

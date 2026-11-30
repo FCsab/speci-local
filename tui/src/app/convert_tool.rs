@@ -10,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use speci_local::convert::{self, Op};
 use speci_local::file::to_web_link;
 use speci_local::stuki::format as stformat;
-use speci_local::stuki::from_csharp::from_csharp;
+use speci_local::stuki::from_csharp::{Context, from_csharp_with};
 
 /// The keys of the `Space u` menu, with what they do.
 pub const MENU: [(char, Op, &str); 6] = [
@@ -118,7 +118,7 @@ impl App {
         let url = match self.tool {
             Tool::Spec => to_web_link(&self.doc),
             Tool::Stuki => stformat::to_web_link(&self.stuki.program),
-            Tool::Code => match from_csharp(&self.code.text()) {
+            Tool::Code => match from_csharp_with(&self.code.text(), &self.spec_context()) {
                 Ok(c) => stformat::to_web_link(&c.program),
                 Err(e) => {
                     return self.say(format!("Can't make a Stuki link from the program: {e}"));
@@ -140,13 +140,21 @@ impl App {
         });
     }
 
+    /// What the specification says about the program's input, output and words: with it the
+    /// structograms speak its language and name its variables.
+    fn spec_context(&self) -> Context {
+        speci_local::parse(&self.doc.spec)
+            .map_or_else(|_| Context::default(), |s| Context::from_spec(&s))
+    }
+
     /// Code tool: the C# program becomes the structograms (the Structogram tool opens).
     pub fn code_to_stuki(&mut self) {
-        match from_csharp(&self.code.text()) {
+        match from_csharp_with(&self.code.text(), &self.spec_context()) {
             Ok(c) => {
                 let msg = format!(
-                    "Structograms built from the C# program ({})",
-                    c.methods.join(", ")
+                    "Structograms built from the C# program ({}){}",
+                    c.methods.join(", "),
+                    c.unrunnable_note()
                 );
                 self.tool = Tool::Stuki;
                 self.request(Pending::FromSpec(c.program, msg));

@@ -251,6 +251,18 @@ impl Gen<'_> {
         }
     }
 
+    /// What a variable of this type holds before anything is assigned (`None`: there is no such
+    /// value to write, like an array's).
+    fn default_value(&self, ty: &str) -> Option<&'static str> {
+        if ty == self.w.boolean {
+            Some(self.w.no)
+        } else if ty == self.w.int || ty == self.w.real {
+            Some("0")
+        } else {
+            None
+        }
+    }
+
     fn finish_locals(&mut self, d: &mut Diagram) {
         let locals = std::mem::take(&mut self.locals);
         d.show_variables = !locals.is_empty();
@@ -506,9 +518,21 @@ impl Gen<'_> {
                 args,
             } if !single_valued(m) => {
                 // tuple results: every slot gets a variable, the function returns all of them
+                let types = self.slots(m, args);
                 let ts = self.fresh_slots(m, args);
                 let targets: Vec<_> = ts.iter().cloned().map(Some).collect();
                 self.pattern(m, var, lo, hi.as_ref(), args, &targets, &mut body);
+                // a result the steps leave unset on some path (the index of a search that finds
+                // nothing) is returned all the same: it starts at its default value
+                let defaults: Vec<Node> = ts
+                    .iter()
+                    .zip(&types)
+                    .filter(|(t, _)| !body.iter().any(|n| sets_at_top(n, t)))
+                    .filter_map(|(t, (_, ty))| {
+                        self.default_value(ty).map(|v| stmt(format!("{t}:={v}")))
+                    })
+                    .collect();
+                body.splice(0..0, defaults);
                 format!("({})", ts.join(", "))
             }
             _ => self.value(&f.body, &mut body),

@@ -265,3 +265,8 @@ pub(super) fn equation(e: &Expr) -> Option<(&Expr, &Expr)> {
         _ => None,
     }
 }
+
+/// Is this statement an assignment to `name` (not inside a decision or a loop)?
+pub(super) fn sets_at_top(n: &Node, name: &str) -> bool {
+    matches!(&n.kind, Kind::Statement(t) if t.text.trim_start().starts_with(&format!("{name}:=")))
+}

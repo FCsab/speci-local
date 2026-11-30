@@ -1,56 +1,6 @@
 use super::*;
 use crate::parser::parse;
-
-/// The structograms as indented text: `[while i=1..n]`, `[if c]` … `[else]`, `[case c]`.
-fn outline(p: &Program) -> String {
-    fn block(nodes: &[Node], depth: usize, out: &mut String) {
-        let pad = "  ".repeat(depth);
-        for n in nodes {
-            match &n.kind {
-                Kind::Noop => out.push_str(&format!("{pad}-\n")),
-                Kind::Statement(t) => {
-                    let mark = if n.bg.is_some() { " (!)" } else { "" };
-                    out.push_str(&format!("{pad}{}{mark}\n", t.text));
-                }
-                Kind::If { cond, yes, no } => {
-                    out.push_str(&format!("{pad}[if {}]\n", cond.text));
-                    block(yes, depth + 1, out);
-                    if !(no.len() == 1 && no[0].is_noop()) {
-                        out.push_str(&format!("{pad}[else]\n"));
-                        block(no, depth + 1, out);
-                    }
-                }
-                Kind::While { cond, body } => {
-                    out.push_str(&format!("{pad}[while {}]\n", cond.text));
-                    block(body, depth + 1, out);
-                }
-                Kind::Repeat { cond, body } => {
-                    out.push_str(&format!("{pad}[repeat {}]\n", cond.text));
-                    block(body, depth + 1, out);
-                }
-                Kind::Switch { cases } => {
-                    for c in cases {
-                        let cond = c.cond.as_ref().map_or("else", |c| &c.text);
-                        out.push_str(&format!("{pad}[case {cond}]\n"));
-                        block(&c.body, depth + 1, out);
-                    }
-                }
-            }
-        }
-    }
-    let mut s = String::new();
-    for d in &p.diagrams {
-        s.push_str(&format!("== {}\n", d.name.text));
-        if d.show_variables {
-            s.push_str(&format!("vars {}\n", d.variables.text));
-        }
-        block(&d.body, 0, &mut s);
-        if d.show_header && d.show_return {
-            s.push_str(&format!("return {}\n", d.ret.text));
-        }
-    }
-    s
-}
+use crate::stuki::outline::outline;
 
 fn outline_of(spec: &str) -> String {
     let spec = parse(spec).unwrap_or_else(|e| panic!("{}", e[0].title));
@@ -420,4 +370,25 @@ fn an_implication_may_reassign_what_the_condition_computed() {
     let own = NICE_WIND.replace("and not(found) -> nap = -1", "and (not(found) -> nap = -1)");
     let out = outline_of(&own);
     assert!(out.starts_with(expected), "{out}");
+}
+
+#[test]
+fn a_function_returning_a_search_starts_the_index_at_zero() {
+    // `ind` is only set when something is found, and the function returns it either way
+    let spec = parse(
+        "Be:\nn∈N,\nx∈N[1..n]\nKi:\nok∈L\nFn:\nfirst:N->L x N,\nfirst(i)=KERES(j=i+1..n, x[j]=x[i])\nEf:\n-\nUf:\nok=first(1).1\n",
+    )
+    .unwrap_or_else(|e| panic!("{}", e[0].title));
+    let out = outline(&from_spec(&spec, "T").program);
+    let f = out.split("== first").nth(1).unwrap_or_default();
+    assert!(
+        f.contains("\nind:=0\n") && f.contains("\nvan:=j≤n"),
+        "{out}"
+    );
+    // and it runs: the tuple has a value on every path
+    let program = from_spec(&spec, "T").program;
+    let runner = crate::stuki::run::Runner::new(&program, &spec).unwrap();
+    let t = "n: 3\nx: [1, 2, 3]\nok: false\n";
+    let v = runner.test(t, &std::sync::atomic::AtomicBool::new(false));
+    assert!(v.pass, "{}", v.message);
 }

@@ -718,13 +718,13 @@ fn code_tab_writes_the_program_from_the_spec() {
     h.state_mut().code.output.clear();
 }
 
-/// The Code tab's "To structogram" button turns the program into structograms on the Stuki tab.
+/// The Code tab's "To Stuki" button turns the program into structograms on the Stuki tab.
 #[test]
 fn code_tab_turns_the_program_into_structograms() {
     let mut h = code_harness();
     h.state_mut().code.text = crate::stuki::from_csharp::DEMO_SOURCE.to_string();
     h.run_steps(2);
-    h.get_by_label_contains("To structogram").click();
+    h.get_by_label_contains("To Stuki").click();
     h.run_steps(4);
     assert!(h.state().tool == Tool::Stuki);
     assert_eq!(h.state().stuki.program.diagrams.len(), 2);

@@ -995,7 +995,7 @@ fn the_conversion_commands_work_without_a_clipboard() {
     assert!(
         std::fs::read_to_string(&out)
             .unwrap()
-            .contains("\"Fibonacci\"")
+            .contains("Fibonacci(n:Integer):Integer")
     );
     let _ = std::fs::remove_file(&out);
     a.command("tourl hello world");

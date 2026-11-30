@@ -46,7 +46,7 @@ The mouse is never needed (and never captured, so you can still select text with
 | `Space y` / `p` | copy / paste the whole project as one line |
 | `Space N` (Code tool, `:friendly [on\|off]`) | **friendly console program**: the program also has a version for a person at the keyboard (see below) |
 | `Space u` | **links and conversions menu** (see below; `:url :tourl :toline :decode :csurl :csline :weblink :openweb`) |
-| `Space s` (Code tool, `:fromcode`) | **convert the C# program into structograms** |
+| `Space s` (Code tool, `:fromcode`) | **convert the C# program into structograms** (To Stuki: runnable by the Structogram tool's tests, `In:` / `Out:` statements) |
 | `Space t` `d` `s` | new test case, delete test case, insert variable names |
 | `Space f` (`:fromspec`) | **convert the specification into structograms** (in the Code tool: into a C# program) |
 | `Space m` `r` `x` `i` `b` | Code tool: mode test/console, run, stop, fill input, carbon link |

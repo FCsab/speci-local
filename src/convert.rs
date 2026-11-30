@@ -225,7 +225,7 @@ mod tests {
         let again = run(Op::Auto, &line.text).unwrap();
         assert!(again.text.starts_with(compact::STUKI_EDITOR));
         let json = run(Op::Decode, &url.text).unwrap();
-        assert!(json.text.contains("\"Fibonacci\""));
+        assert!(json.text.contains("Fibonacci(n:Integer):Integer"));
         let direct = run(Op::CsToLine, DEMO_SOURCE).unwrap();
         assert!(direct.text.starts_with("STUKI1:"));
     }

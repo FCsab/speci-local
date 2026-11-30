@@ -13,6 +13,8 @@ pub mod from_csharp;
 pub mod from_spec;
 pub mod merge;
 pub mod model;
+#[cfg(test)]
+pub(crate) mod outline;
 pub mod rich;
 pub mod run;
 
