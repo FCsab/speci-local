@@ -1,6 +1,7 @@
 //! Tests of the vim key engine (no window, no terminal).
 
-use super::{Mode, run_keys};
+use super::{Mode, run_keys, run_keys_in};
+use crate::edit::Syntax;
 
 /// (text, cursor, mode) after `keys` from char `p`; `⎋` is Escape.
 fn k(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
@@ -84,4 +85,71 @@ fn visual() {
     assert_eq!(k("foo bar", 4, "viwcx⎋").0, "foo x");
     assert_eq!(k("abc", 0, "vlU").0, "ABc");
     assert_eq!(k("abc", 0, "v⎋").2, Mode::Normal);
+}
+
+/// C# text after `keys`.
+fn cs(text: &str, keys: &str) -> String {
+    run_keys_in(Syntax::Csharp, text, 0, keys).0
+}
+
+#[test]
+fn equals_reindents_lines() {
+    let src = "class A {\nint x;\n      void M() {\nf();\n}\n}";
+    let want = "class A {\n    int x;\n    void M() {\n        f();\n    }\n}";
+    assert_eq!(cs(src, "gg=G"), want);
+    // one line, and a count of lines
+    assert_eq!(cs("{\n   a;\n   b;\n}", "j=="), "{\n    a;\n   b;\n}");
+    assert_eq!(cs("{\n   a;\n   b;\n}", "j2=="), "{\n    a;\n    b;\n}");
+    // Visual-line mode
+    assert_eq!(cs("{\n   a;\n   b;\n}", "jVj="), "{\n    a;\n    b;\n}");
+    // with a motion
+    assert_eq!(cs("{\n   a;\n   b;\n}", "=G"), "{\n    a;\n    b;\n}");
+}
+
+#[test]
+fn equals_is_one_undo_step_and_repeats_with_dot() {
+    let src = "{\na;\n}\n{\nb;\n}";
+    assert_eq!(cs(src, "j==u"), src);
+    assert_eq!(cs(src, "j==3j."), "{\n    a;\n}\n{\n    b;\n}");
+}
+
+#[test]
+fn equals_leaves_aligned_text_alone() {
+    let src = "void M() {\n    a;\n}\n";
+    assert_eq!(cs(src, "gg=G"), src);
+    // plain text has no brackets to follow: only trailing blanks go
+    assert_eq!(run_keys("a  \n b", 0, "gg=G").0, "a\n b");
+}
+
+#[test]
+fn shifting_uses_the_indentation_of_the_language() {
+    assert_eq!(cs("a\nb", ">>"), "    a\nb");
+    assert_eq!(cs("    a\nb", "<<"), "a\nb");
+    assert_eq!(cs("a\nb", "Vj>"), "    a\n    b");
+    assert_eq!(cs("a", "V2>"), "        a");
+    assert_eq!(run_keys("a", 0, ">>").0, "  a");
+}
+
+#[test]
+fn o_goes_one_level_deeper_after_an_opening_brace() {
+    assert_eq!(cs("if (x) {", "ob⎋"), "if (x) {\n    b");
+    assert_eq!(cs("  a;", "ob⎋"), "  a;\n  b");
+    assert_eq!(run_keys("{", 0, "ob⎋").0, "{\nb");
+}
+
+#[test]
+fn ctrl_a_and_ctrl_x_change_numbers() {
+    let t = |text: &str, keys: &str| run_keys(text, 0, keys).0;
+    assert_eq!(t("x 9 y", "⇑"), "x 10 y");
+    assert_eq!(t("x 9 y", "5⇑"), "x 14 y");
+    assert_eq!(t("x 10", "⇓"), "x 9");
+    assert_eq!(t("x 0", "⇓"), "x -1");
+    assert_eq!(t("x -3", "2⇑"), "x -1");
+    assert_eq!(t("i-1", "⇑"), "i-2");
+    assert_eq!(t("no digits", "⇑"), "no digits");
+    assert_eq!(t("a 1 b 2", "⇑j"), "a 2 b 2");
+    assert_eq!(t("7", "⇑."), "9");
+    assert_eq!(t("a 5", "⇑u"), "a 5");
+    // the cursor ends on the last digit
+    assert_eq!(run_keys("a 9", 0, "⇑").1, 3);
 }

@@ -6,6 +6,7 @@ use crate::highlight::{self, HEADERS, KEYWORDS, Tok, TokStyle};
 use crate::theme::Theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
+use speci_local::edit::{self, Class, Syntax};
 use speci_local::parser::MACROS;
 use speci_local::vim::{self, Vim};
 use unicode_width::UnicodeWidthChar;
@@ -35,8 +36,11 @@ pub struct Out {
 
 struct Comp {
     start: usize,
+    /// Where the text inserted so far ends (a candidate replaces `start..end`).
+    end: usize,
     orig: Vec<char>,
-    cands: Vec<String>,
+    /// (label, text to insert; `$` marks the cursor)
+    cands: Vec<(String, String)>,
     i: usize,
 }
 
@@ -59,6 +63,14 @@ pub struct Editor {
     pub search: Option<Vec<char>>,
     digraph: Option<Vec<char>>,
     comp: Option<Comp>,
+    /// Simple mode: the other end of the selection (the cursor is one end).
+    anchor: Option<usize>,
+    /// Simple mode: the undo history, and whether the last key was typing.
+    undo: Vec<(Vec<char>, usize)>,
+    redo: Vec<(Vec<char>, usize)>,
+    typing: bool,
+    /// Simple mode: what Ctrl+C and Ctrl+X took.
+    reg: String,
     view_h: usize,
     pub cursor_xy: Option<(u16, u16)>,
     pub hint: String,
@@ -142,6 +154,11 @@ impl Editor {
             search: None,
             digraph: None,
             comp: None,
+            anchor: None,
+            undo: vec![],
+            redo: vec![],
+            typing: false,
+            reg: String::new(),
             view_h: 10,
             cursor_xy: None,
             hint: String::new(),
@@ -157,6 +174,63 @@ impl Editor {
         self.p = self.p.min(self.t.len());
         self.version += 1;
         self.comp = None;
+        self.anchor = None;
+        self.undo.clear();
+        self.redo.clear();
+    }
+
+    pub const fn syntax(&self) -> Syntax {
+        match self.lang {
+            Lang::Spec => Syntax::Spec,
+            Lang::Data => Syntax::Data,
+            Lang::Csharp => Syntax::Csharp,
+            Lang::Plain => Syntax::Plain,
+        }
+    }
+
+    /// The selected chars `start..end` (simple mode).
+    fn selection(&self) -> Option<(usize, usize)> {
+        let a = self.anchor?;
+        (a != self.p).then(|| (a.min(self.p), a.max(self.p)))
+    }
+
+    fn sel_pair(&self) -> edit::Sel {
+        (self.anchor.unwrap_or(self.p).min(self.t.len()), self.p)
+    }
+
+    /// Delete the selection; true when there was one.
+    fn delete_selection(&mut self) -> bool {
+        let Some((s, e)) = self.selection() else {
+            self.anchor = None;
+            return false;
+        };
+        self.anchor = None;
+        self.delete_range(s, e);
+        true
+    }
+
+    /// Run a shared editing function on the selection (or the cursor).
+    fn apply_edit(&mut self, f: impl FnOnce(&mut Vec<char>, edit::Sel) -> edit::Sel) {
+        let before = self.t.clone();
+        let sel = self.sel_pair();
+        let (a, p) = f(&mut self.t, sel);
+        if self.t != before {
+            self.bump();
+        }
+        self.p = p.min(self.t.len());
+        self.anchor = (a != p).then_some(a.min(self.t.len()));
+    }
+
+    /// Re-indent the selected lines, or the whole text without a selection (`=`, `:format`).
+    pub fn format(&mut self) {
+        let syn = self.syntax();
+        self.apply_edit(|t, s| {
+            if s.0 == s.1 {
+                edit::format_all(t, s, syn)
+            } else {
+                edit::format_selection(t, s, syn)
+            }
+        });
     }
 
     // ------------------------------------------------------------ positions
@@ -234,6 +308,7 @@ impl Editor {
     }
 
     pub fn insert_str(&mut self, s: &str) {
+        self.delete_selection();
         let s = s.replace("\r\n", "\n").replace('\r', "\n");
         for c in s.chars() {
             self.t.insert(self.p, c);
@@ -284,46 +359,56 @@ impl Editor {
 
     fn newline(&mut self) {
         self.alias_here();
-        let s = self.ls(self.p);
-        let mut indent: Vec<char> = self.t[s..self.p]
-            .iter()
-            .take_while(|c| **c == ' ' || **c == '\t')
-            .copied()
-            .collect();
-        let before = self.p.checked_sub(1).map(|i| self.t[i]);
-        let after = self.t.get(self.p).copied();
-        // one level deeper after `[`/`{` (data) or `{` (C#); the closer goes on a line of its own
-        let (opened, closer, unit) = match self.lang {
-            Lang::Data => (
-                matches!(before, Some('[' | '{')),
-                matches!(after, Some(']' | '}')),
-                2,
-            ),
-            Lang::Csharp => (
-                self.t[s..self.p].iter().rev().find(|c| !c.is_whitespace()) == Some(&'{'),
-                after == Some('}'),
-                4,
-            ),
-            _ => (false, false, 2),
-        };
-        if opened {
-            indent.extend(std::iter::repeat_n(' ', unit));
-        }
-        let split = opened && closer;
-        let mut ins = vec!['\n'];
-        ins.extend(&indent);
-        let at = self.p;
-        let n = ins.len();
+        self.delete_selection();
+        let insert = edit::newline_insert(&self.t, self.p, self.p, self.syntax());
+        let cursor = insert.find('$').map(|i| insert[..i].chars().count());
+        let ins: Vec<char> = insert.chars().filter(|&c| c != '$').collect();
+        let (at, n) = (self.p, ins.len());
         self.t.splice(at..at, ins);
-        self.p = at + n;
-        if split {
-            let base = indent.len().saturating_sub(unit);
-            let mut more = vec!['\n'];
-            more.extend(std::iter::repeat_n(' ', base));
-            let at = self.p;
-            self.t.splice(at..at, more);
-        }
+        self.p = at + cursor.unwrap_or(n);
         self.bump();
+    }
+
+    /// One typed char: brackets and quotes close themselves, a selection is replaced.
+    fn type_char(&mut self, c: char) {
+        let syn = self.syntax();
+        if syn != Syntax::Plain && matches!(c, '(' | '[' | '{' | '"' | '\'' | ')' | ']' | '}') {
+            self.alias_here();
+            self.apply_edit(|t, s| edit::type_char(t, s, c, syn));
+            self.bump();
+        } else {
+            self.delete_selection();
+            self.ins(c);
+        }
+    }
+
+    /// Move the cursor `n` words (negative: back).
+    fn word_move(&self, back: bool) -> usize {
+        let t = &self.t;
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut p = self.p;
+        if back {
+            while p > 0 && t[p - 1].is_whitespace() {
+                p -= 1;
+            }
+            if p > 0 {
+                let w = word(t[p - 1]);
+                while p > 0 && !t[p - 1].is_whitespace() && word(t[p - 1]) == w {
+                    p -= 1;
+                }
+            }
+        } else {
+            while p < t.len() && t[p].is_whitespace() {
+                p += 1;
+            }
+            if p < t.len() {
+                let w = word(t[p]);
+                while p < t.len() && !t[p].is_whitespace() && word(t[p]) == w {
+                    p += 1;
+                }
+            }
+        }
+        p
     }
 
     fn delete_range(&mut self, a: usize, b: usize) {
@@ -334,11 +419,165 @@ impl Editor {
         }
     }
 
+    /// A key while typing. Simple mode (no Vim) adds the selection, the undo history and the
+    /// shortcuts of an ordinary editor around the typing keys.
     fn insert_key(&mut self, vim: &mut Vim, k: KeyEvent) -> bool {
+        if !vim.is_simple() {
+            self.anchor = None;
+            return self.type_key(vim, k);
+        }
+        let before = self.version;
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
+        if self.shortcut(k, ctrl, alt) {
+            self.typing = false;
+            return self.version != before;
+        }
+        let plain = !ctrl && !alt;
+        let run =
+            plain && matches!(k.code, KeyCode::Char(c) if c != ' ') || k.code == KeyCode::Backspace;
+        let point = (!(run && self.typing)).then(|| (self.t.clone(), self.p));
+        self.type_key(vim, k);
+        let changed = self.version != before;
+        if changed {
+            if let Some(point) = point {
+                self.undo.push(point);
+                if self.undo.len() > 500 {
+                    self.undo.remove(0);
+                }
+            }
+            self.redo.clear();
+        }
+        self.typing = run && changed;
+        changed
+    }
+
+    /// The shortcuts and the selecting keys of simple mode. True when the key was one of them.
+    fn shortcut(&mut self, k: KeyEvent, ctrl: bool, alt: bool) -> bool {
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let syn = self.syntax();
+        match k.code {
+            KeyCode::Char(c) if ctrl && !alt => match c.to_ascii_lowercase() {
+                'a' => {
+                    self.anchor = Some(0);
+                    self.p = self.t.len();
+                }
+                lc @ ('c' | 'x') => {
+                    let (s, e) = self.selection().unwrap_or_else(|| {
+                        let s = self.ls(self.p);
+                        (s, (self.le(self.p) + 1).min(self.t.len()))
+                    });
+                    self.reg = self.t[s..e].iter().collect();
+                    self.hint = format!("{} copied", crate::clip::copy(&self.reg));
+                    if lc == 'x' {
+                        self.anchor = None;
+                        self.delete_range(s, e);
+                    }
+                }
+                'v' => {
+                    let text = crate::clip::paste().unwrap_or_else(|| self.reg.clone());
+                    self.insert_str(&text);
+                }
+                'z' => self.undo_redo(false),
+                'y' => self.undo_redo(true),
+                'd' => self.apply_edit(edit::duplicate_lines),
+                'l' => {
+                    let s = self.ls(self.p);
+                    self.anchor = Some(s);
+                    self.p = (self.le(self.p) + 1).min(self.t.len());
+                }
+                '/' | '_' | '7' => self.apply_edit(|t, s| edit::toggle_comment(t, s, syn)),
+                _ => return false,
+            },
+            KeyCode::Char('/') if alt => self.apply_edit(|t, s| edit::toggle_comment(t, s, syn)),
+            KeyCode::Char('f' | 'F') if alt => self.format(),
+            KeyCode::Up | KeyCode::Down if alt && shift => {
+                let up = k.code == KeyCode::Up;
+                self.apply_edit(|t, s| {
+                    let moved = edit::duplicate_lines(t, s);
+                    if up { s } else { moved }
+                });
+            }
+            KeyCode::Up | KeyCode::Down if alt => {
+                let up = k.code == KeyCode::Up;
+                self.apply_edit(|t, s| edit::move_lines(t, s, up).unwrap_or(s));
+            }
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::PageUp
+            | KeyCode::PageDown => self.select_move(k.code, shift, ctrl),
+            _ => return false,
+        }
+        self.comp = None;
+        true
+    }
+
+    /// An arrow key (and friends): with Shift it extends the selection.
+    fn select_move(&mut self, code: KeyCode, shift: bool, ctrl: bool) {
+        if !shift && let Some((s, e)) = self.selection() {
+            // a plain Left or Right closes the selection at its edge
+            if matches!(code, KeyCode::Left | KeyCode::Right) && !ctrl {
+                self.p = if code == KeyCode::Left { s } else { e };
+                self.anchor = None;
+                return;
+            }
+        }
+        if shift && self.anchor.is_none() {
+            self.anchor = Some(self.p);
+        }
+        let page = self.view_h.saturating_sub(1).max(1) as isize;
+        match code {
+            KeyCode::Left if ctrl => self.p = self.word_move(true),
+            KeyCode::Right if ctrl => self.p = self.word_move(false),
+            KeyCode::Left => self.p = self.p.saturating_sub(1),
+            KeyCode::Right => self.p = (self.p + 1).min(self.t.len()),
+            KeyCode::Up => self.move_lines(-1),
+            KeyCode::Down => self.move_lines(1),
+            KeyCode::PageUp => self.move_lines(-page),
+            KeyCode::PageDown => self.move_lines(page),
+            KeyCode::Home if ctrl => self.p = 0,
+            KeyCode::End if ctrl => self.p = self.t.len(),
+            KeyCode::Home => {
+                // the first word of the line, then the start of the line
+                let s = self.ls(self.p);
+                let first = (s..self.le(s))
+                    .find(|&i| !matches!(self.t[i], ' ' | '\t'))
+                    .unwrap_or(s);
+                self.p = if self.p == first { s } else { first };
+            }
+            _ => self.p = self.le(self.p),
+        }
+        if !shift || self.anchor == Some(self.p) {
+            self.anchor = None;
+        }
+    }
+
+    fn undo_redo(&mut self, redo: bool) {
+        let (from, to) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let Some((t, p)) = from.pop() else {
+            self.hint = format!("nothing to {}", if redo { "redo" } else { "undo" });
+            return;
+        };
+        to.push((std::mem::replace(&mut self.t, t), self.p));
+        self.p = p.min(self.t.len());
+        self.anchor = None;
+        self.bump();
+    }
+
+    fn type_key(&mut self, vim: &mut Vim, k: KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let alt = k.modifiers.contains(KeyModifiers::ALT);
         let before = self.version;
-        let completing = matches!(k.code, KeyCode::Tab | KeyCode::BackTab)
+        let completing = matches!(k.code, KeyCode::Tab | KeyCode::BackTab) && self.comp.is_some()
+            || self.lang != Lang::Plain && k.code == KeyCode::Tab
             || ctrl && matches!(k.code, KeyCode::Char('n' | 'p'));
         if !completing {
             self.comp = None;
@@ -346,6 +585,7 @@ impl Editor {
         match k.code {
             KeyCode::Esc => {
                 self.alias_here();
+                self.anchor = None;
                 self.digraph = None;
                 vim.escape(self.id, &mut self.t, &mut self.p);
             }
@@ -354,14 +594,25 @@ impl Editor {
             }
             KeyCode::Enter => self.newline(),
             KeyCode::Backspace | KeyCode::Char('h') if k.code == KeyCode::Backspace || ctrl => {
-                if self.p > 0 {
-                    self.delete_range(self.p - 1, self.p);
+                if !self.delete_selection() {
+                    let syn = self.syntax();
+                    if let Some((_, p)) = edit::backspace(&mut self.t, (self.p, self.p), syn) {
+                        self.bump();
+                        self.p = p;
+                    } else if self.p > 0 {
+                        self.delete_range(self.p - 1, self.p);
+                    }
                 }
             }
             KeyCode::Delete => {
-                if self.p < self.t.len() {
+                if !self.delete_selection() && self.p < self.t.len() {
                     self.delete_range(self.p, self.p + 1);
                 }
+            }
+            KeyCode::Char('t' | 'd') if ctrl => {
+                // Vim's Insert mode: Ctrl-T indents the line, Ctrl-D takes a level off
+                let (syn, out) = (self.syntax(), k.code == KeyCode::Char('d'));
+                self.apply_edit(|t, s| edit::indent_lines(t, (s.1, s.1), syn, out));
             }
             KeyCode::Char('w') if ctrl => {
                 let mut a = self.p;
@@ -381,24 +632,33 @@ impl Editor {
                 self.delete_range(if s == self.p && s > 0 { s - 1 } else { s }, self.p);
             }
             KeyCode::Char('k') if ctrl => self.digraph = Some(vec![]),
-            KeyCode::Char('n') if ctrl => self.complete(true),
-            KeyCode::Char('p') if ctrl => self.complete(false),
+            KeyCode::Char('n') if ctrl => {
+                self.complete(true, false);
+            }
+            KeyCode::Char('p') if ctrl => {
+                self.complete(false, false);
+            }
             KeyCode::Tab => {
+                let syn = self.syntax();
                 if self.comp.is_some() {
-                    self.complete(true);
-                } else if !(self.lang == Lang::Spec && expand_alias(&mut self.t, &mut self.p)) {
-                    self.insert_str(if self.lang == Lang::Csharp {
-                        "    "
-                    } else {
-                        "  "
-                    });
-                } else {
+                    self.complete(true, false);
+                } else if edit::spans_lines(&self.t, self.sel_pair()) {
+                    self.apply_edit(|t, s| edit::indent_lines(t, s, syn, false));
+                } else if self.lang == Lang::Spec && expand_alias(&mut self.t, &mut self.p) {
                     self.bump();
+                } else if !self.complete(true, true) {
+                    // to the next indentation stop
+                    self.delete_selection();
+                    let col = self.p - self.ls(self.p);
+                    self.insert_str(&" ".repeat(syn.unit() - col % syn.unit()));
                 }
             }
             KeyCode::BackTab => {
+                let syn = self.syntax();
                 if self.comp.is_some() {
-                    self.complete(false);
+                    self.complete(false, false);
+                } else {
+                    self.apply_edit(|t, s| edit::indent_lines(t, s, syn, true));
                 }
             }
             KeyCode::Left => self.p = self.p.saturating_sub(1),
@@ -409,6 +669,7 @@ impl Editor {
             KeyCode::End => self.p = self.le(self.p),
             KeyCode::Char(c) if alt && ('1'..='6').contains(&c) => {
                 let g = ['∈', '∀', '∃', '≠', '≤', '≥'][c as usize - '1' as usize];
+                self.delete_selection();
                 self.ins(g);
             }
             KeyCode::Char(c) if !ctrl => {
@@ -420,7 +681,7 @@ impl Editor {
                         self.digraph = Some(d);
                     }
                 } else {
-                    self.ins(c);
+                    self.type_char(c);
                 }
             }
             _ => {}
@@ -430,11 +691,12 @@ impl Editor {
 
     // ------------------------------------------------------------ completion
 
-    fn candidates(&self, prefix: &str, line_start: bool) -> Vec<String> {
-        let mut out: Vec<String> = vec![];
-        let mut add = |s: String| {
-            if !out.contains(&s) {
-                out.push(s);
+    /// What the text before the cursor could become: (label, text to insert).
+    fn candidates(&self, prefix: &str, line_start: bool) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        let mut add = |label: String, insert: String| {
+            if !out.iter().any(|o| o.0 == label) {
+                out.push((label, insert));
             }
         };
         let lower = prefix.to_lowercase();
@@ -443,7 +705,7 @@ impl Editor {
             if line_start {
                 for h in HEADERS {
                     if hit(h) {
-                        add(format!("{h}:"));
+                        add(format!("{h}:"), format!("{h}:"));
                     }
                 }
             }
@@ -456,54 +718,92 @@ impl Editor {
                 ("elem", "∈"),
             ] {
                 if hit(w) || w == lower {
-                    add(sym.into());
+                    add(sym.into(), sym.into());
                 }
             }
             for m in MACROS {
                 if hit(m.0) {
-                    add(format!("{}(", m.0));
+                    add(format!("{}(", m.0), format!("{}(", m.0));
                 }
             }
             for k in KEYWORDS {
                 if hit(k) {
-                    add((*k).into());
+                    add((*k).into(), (*k).into());
+                }
+            }
+        }
+        if self.lang == Lang::Csharp {
+            for e in edit::csharp_entries() {
+                if hit(e.label) {
+                    let label = if e.class == Class::Snippet {
+                        format!("{} …", e.label)
+                    } else {
+                        e.label.to_string()
+                    };
+                    add(label, e.insert.to_string());
                 }
             }
         }
         // words already in the text
         let text: String = self.t.iter().collect();
-        for w in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
-            if w.chars().count() > 1 && hit(w) {
-                add(w.into());
+        for w in edit::buffer_words(&text, 2) {
+            if hit(&w) {
+                add(w.clone(), w);
             }
         }
         out
     }
 
-    fn complete(&mut self, fwd: bool) {
+    /// Complete the word before the cursor; repeated calls cycle through the candidates, the
+    /// last step being the text as typed. `quiet`: say nothing when there is nothing to offer.
+    /// True when there was something.
+    fn complete(&mut self, fwd: bool, quiet: bool) -> bool {
         if self.comp.is_none() {
-            let mut s = self.p;
-            while s > 0 && (self.t[s - 1].is_alphanumeric() || self.t[s - 1] == '_') {
-                s -= 1;
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            let back = |dotted: bool| {
+                let mut s = self.p;
+                while s > 0 && (word(self.t[s - 1]) || dotted && self.t[s - 1] == '.') {
+                    s -= 1;
+                }
+                s
+            };
+            // C#: `Console.Wr` completes as a whole, then just `Wr`
+            let mut tries = vec![back(self.lang == Lang::Csharp), back(false)];
+            tries.dedup();
+            let mut found = None;
+            for s in tries {
+                let prefix: String = self.t[s..self.p].iter().collect();
+                if prefix.is_empty() {
+                    continue;
+                }
+                let line_start = self.t[self.ls(s)..s].iter().all(|c| c.is_whitespace());
+                let cands = self.candidates(&prefix, line_start);
+                if !cands.is_empty() {
+                    found = Some((s, prefix, cands));
+                    break;
+                }
             }
-            let prefix: String = self.t[s..self.p].iter().collect();
-            if prefix.is_empty() {
-                return;
-            }
-            let line_start = self.t[self.ls(s)..s].iter().all(|c| c.is_whitespace());
-            let cands = self.candidates(&prefix, line_start);
-            if cands.is_empty() {
-                self.hint = "no completion".into();
-                return;
-            }
+            let Some((s, prefix, cands)) = found else {
+                if !quiet {
+                    self.hint = "no completion".into();
+                }
+                return false;
+            };
             self.comp = Some(Comp {
                 start: s,
+                end: self.p,
                 orig: prefix.chars().collect(),
                 cands,
                 i: usize::MAX,
             });
         }
-        let Some(c) = self.comp.as_mut() else { return };
+        let indent = self
+            .comp
+            .as_ref()
+            .map_or_else(String::new, |c| edit::line_indent(&self.t, c.start));
+        let Some(c) = self.comp.as_mut() else {
+            return false;
+        };
         let n = c.cands.len() + 1; // the last slot is the text as typed
         c.i = if c.i == usize::MAX {
             if fwd { 0 } else { n - 2 }
@@ -512,20 +812,24 @@ impl Editor {
         } else {
             (c.i + n - 1) % n
         };
-        let word: Vec<char> = if c.i < c.cands.len() {
-            c.cands[c.i].chars().collect()
+        let (word, cursor): (Vec<char>, Option<usize>) = if c.i < c.cands.len() {
+            let text = edit::indent_continuations(&c.cands[c.i].1, &indent);
+            let cursor = text.find('$').map(|i| text[..i].chars().count());
+            (text.chars().filter(|&ch| ch != '$').collect(), cursor)
         } else {
-            c.orig.clone()
+            (c.orig.clone(), None)
         };
         self.hint = if c.i < c.cands.len() {
             format!("completion {}/{}", c.i + 1, c.cands.len())
         } else {
             String::new()
         };
-        let (s, e) = (c.start, self.p);
-        self.t.splice(s..e, word.iter().copied());
-        self.p = s + word.len();
+        let (s, e) = (c.start, c.end);
+        c.end = s + word.len();
+        self.p = s + cursor.unwrap_or(word.len());
+        self.t.splice(s..e, word);
         self.bump();
+        true
     }
 
     // ------------------------------------------------------------ keys
@@ -533,6 +837,7 @@ impl Editor {
     pub fn key(&mut self, vim: &mut Vim, k: KeyEvent) -> Out {
         let before = self.version;
         let mut out = Out::default();
+        vim.set_syntax(self.syntax());
         if vim.id_is(self.id) && vim.inserting() {
             self.insert_key(vim, k);
             out.changed = self.version != before;
@@ -717,6 +1022,8 @@ impl Editor {
         self.top = self.top.min(rows.len().saturating_sub(1));
         let sel = if focused && vim.in_visual_of(self.id) {
             vim.visual_range(&self.t, self.p)
+        } else if focused {
+            self.selection()
         } else {
             None
         };
@@ -798,6 +1105,57 @@ impl Editor {
                 self.cursor_xy = Some((cx, y));
             }
         }
+        if focused {
+            self.draw_popup(buf, area, th);
+        }
+    }
+
+    /// The completion candidates in a box under the cursor line (above it at the bottom).
+    fn draw_popup(&self, buf: &mut Buffer, area: Rect, th: &Theme) {
+        let (Some(c), Some((cx, cy))) = (&self.comp, self.cursor_xy) else {
+            return;
+        };
+        let h = c.cands.len().min(6) as u16;
+        if h == 0 {
+            return;
+        }
+        let first = if c.i < c.cands.len() {
+            (c.i + 1)
+                .saturating_sub(h as usize)
+                .min(c.cands.len() - h as usize)
+        } else {
+            0
+        };
+        let width = c
+            .cands
+            .iter()
+            .map(|(l, _)| l.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(40);
+        let w = (width as u16 + 2).min(area.width);
+        let x = cx.min((area.x + area.width).saturating_sub(w));
+        let y = if cy + 1 + h <= area.y + area.height {
+            cy + 1
+        } else if cy >= area.y + h {
+            cy - h
+        } else {
+            return;
+        };
+        for k in 0..h as usize {
+            let Some((label, _)) = c.cands.get(first + k) else {
+                break;
+            };
+            let mut st = Style::default().fg(th.fg).bg(th.sel_bg);
+            if first + k == c.i {
+                st = st.add_modifier(Modifier::REVERSED | Modifier::BOLD);
+            }
+            let text: String = format!(" {label:<width$}")
+                .chars()
+                .take(w as usize)
+                .collect();
+            buf.set_string(x, y + k as u16, text, st);
+        }
     }
 }
 
@@ -843,8 +1201,9 @@ mod tests {
     fn digraphs_and_enter_indent() {
         let mut e = Editor::new(Lang::Data, 1, "");
         let mut v = Vim::default();
+        // the closing bracket comes with the opening one
         typed(&mut e, &mut v, "ia: [⏎1⎋");
-        assert_eq!(e.text(), "a: [\n  1");
+        assert_eq!(e.text(), "a: [\n  1\n]");
         e.key(
             &mut v,
             KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),

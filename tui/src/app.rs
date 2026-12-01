@@ -1084,6 +1084,9 @@ impl App {
                 Tool::Code => self.code_run(),
             },
             "set" => self.set_option(arg),
+            "format" | "fmt" | "indent" | "reindent" => self.format_editor(),
+            "vim" => self.set_option("vim"),
+            "simple" | "novim" => self.set_option("simple"),
             "auto" => self.set_option("auto"),
             "noauto" => self.set_option("noauto"),
             "light" | "dark" => self.set_option(cmd),
@@ -1183,6 +1186,8 @@ impl App {
                     self.auto = false;
                     self.say("Auto-evaluation off: <Space>r or :run evaluates");
                 }
+                "vim" | "nosimple" => self.set_simple(false),
+                "simple" | "novim" => self.set_simple(true),
                 "light" => self.theme = Theme::new(false),
                 "dark" => self.theme = Theme::new(true),
                 "ascii" => self.set_ascii(true),
@@ -1192,6 +1197,27 @@ impl App {
                 _ => self.say(format!("Unknown option: {o}")),
             }
         }
+    }
+
+    /// Switch between Vim keys and plain editing (selection, Tab to indent, Ctrl+Z …).
+    pub fn set_simple(&mut self, on: bool) {
+        self.leave_insert();
+        self.vim.set_simple(on);
+        self.say(if on {
+            "Simple editing: F3 or :set vim goes back to Vim keys · Ctrl+P command line · F6 next pane"
+        } else {
+            "Vim keys: Esc leaves Insert mode"
+        });
+    }
+
+    /// Re-indent the selection, or the whole text of the editor (`:format`, Alt+F).
+    fn format_editor(&mut self) {
+        if self.tool == Tool::Stuki || (self.tool == Tool::Spec && self.focus == Pane::Eval) {
+            return self.say("Nothing to format here");
+        }
+        self.search_editor().format();
+        self.sync();
+        self.say("Formatted");
     }
 
     /// Switch between Unicode and ASCII drawing; the screen is wiped so no half of a wide
@@ -1286,6 +1312,13 @@ impl App {
             (KeyCode::F(5), _) => return self.command("run"),
             (KeyCode::F(1), _) => return self.overlay = Overlay::Help(0),
             (KeyCode::F(2), _) => return self.switch_tool(true),
+            (KeyCode::F(3), _) => return self.set_simple(!self.vim.is_simple()),
+            (KeyCode::F(6), _) if self.vim.is_simple() => {
+                return self.window_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+            }
+            (KeyCode::Char('p'), true) if self.vim.is_simple() => {
+                return self.open_line(LineKind::Command);
+            }
             (KeyCode::Char('q'), true) => return self.request(Pending::Quit),
             _ => {}
         }

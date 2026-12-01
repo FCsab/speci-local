@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use crate::edit::{self, Syntax};
+
 mod keys;
 mod text;
 
@@ -20,6 +22,8 @@ pub const ESC: char = '\x1b';
 pub const ENTER: char = '\r';
 pub const BACK: char = '\x08';
 pub const CTRL_R: char = '\x12';
+pub const CTRL_A: char = '\x01';
+pub const CTRL_X: char = '\x18';
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
@@ -127,11 +131,20 @@ pub struct Vim {
     /// Recording the text typed in Insert mode for `.`: (start, text length at start).
     typing: Option<(usize, usize)>,
     replaying: bool,
+    /// The language of the text: the indentation unit and what `=` makes of the lines.
+    syntax: Syntax,
+    /// How many levels a Visual `>` or `<` shifts.
+    times: usize,
+    /// No modal editing: the host types like in an ordinary editor, and this stays in Insert.
+    simple: bool,
 }
 
 impl Vim {
     /// Text for the status bar: the mode and a half-typed command.
     pub fn status(&self) -> String {
+        if self.simple {
+            return "EDIT".into();
+        }
         let keys: String = self.keys.iter().filter(|c| !c.is_control()).collect();
         if keys.is_empty() {
             self.mode.label().into()
@@ -147,8 +160,23 @@ impl Vim {
         self.shown = None;
     }
 
-    pub fn inserting(&self) -> bool {
-        self.mode == Mode::Insert
+    pub const fn inserting(&self) -> bool {
+        self.simple || matches!(self.mode, Mode::Insert)
+    }
+
+    /// Tell the engine what kind of text the next keys act on.
+    pub const fn set_syntax(&mut self, syntax: Syntax) {
+        self.syntax = syntax;
+    }
+
+    /// Turn the modal editing off (`true`: the editors take plain typing) or on again.
+    pub fn set_simple(&mut self, on: bool) {
+        self.simple = on;
+        self.reset();
+    }
+
+    pub const fn is_simple(&self) -> bool {
+        self.simple
     }
 
     /// Where to paint the block cursor (Visual modes; Normal mode uses the text cursor).
@@ -196,6 +224,9 @@ impl Vim {
 
     /// Leave Insert mode (Escape), recording the typed text for `.`.
     pub fn escape(&mut self, id: Id, text: &mut Vec<char>, p: &mut usize) {
+        if self.simple {
+            return;
+        }
         self.id = Some(id);
         let mut ed = Ed {
             t: std::mem::take(text),
@@ -222,7 +253,7 @@ impl Vim {
     }
 
     pub fn id_is(&self, id: Id) -> bool {
-        self.id == Some(id)
+        self.simple || self.id == Some(id)
     }
 
     pub const fn is_visual(&self) -> bool {
@@ -437,28 +468,18 @@ impl Vim {
                 }
                 self.mode = Mode::Insert;
             }
-            '>' | '<' => {
+            '>' | '<' | '=' => {
                 self.save(ed);
                 let first = line_no(&ed.t, s);
                 let last = line_no(&ed.t, if line || e == s { e } else { e - 1 });
-                for n in first..=last {
-                    let st = line_start_n(&ed.t, n);
-                    let en = le(&ed.t, st);
-                    if op == '>' {
-                        if en > st {
-                            ed.splice(st, st, &[' ', ' ']);
-                        }
-                    } else {
-                        let drop = if ed.t.get(st) == Some(&'\t') {
-                            1
-                        } else {
-                            ed.t[st..en]
-                                .iter()
-                                .take(2)
-                                .take_while(|c| **c == ' ')
-                                .count()
-                        };
-                        ed.splice(st, st + drop, &[]);
+                if op == '=' {
+                    let before = ed.t.clone();
+                    edit::reindent_lines(&mut ed.t, first, last, self.syntax, (0, 0));
+                    ed.changed |= ed.t != before;
+                } else {
+                    let unit = self.syntax.unit();
+                    for _ in 0..self.times.max(1) {
+                        self.shift(ed, op == '>', first, last, unit);
                     }
                 }
                 ed.p = fnb(&ed.t, line_start_n(&ed.t, first));
@@ -479,6 +500,64 @@ impl Vim {
             }
             _ => {}
         }
+    }
+
+    /// Shift lines `first..=last` one level right or left.
+    fn shift(&mut self, ed: &mut Ed, right: bool, first: usize, last: usize, unit: usize) {
+        for n in first..=last {
+            let st = line_start_n(&ed.t, n);
+            let en = le(&ed.t, st);
+            if right {
+                if en > st {
+                    ed.splice(st, st, &vec![' '; unit]);
+                }
+            } else {
+                let drop = if ed.t.get(st) == Some(&'\t') {
+                    1
+                } else {
+                    ed.t[st..en]
+                        .iter()
+                        .take(unit)
+                        .take_while(|c| **c == ' ')
+                        .count()
+                };
+                ed.splice(st, st + drop, &[]);
+            }
+        }
+    }
+
+    /// `Ctrl-A` / `Ctrl-X`: add to the number under or after the cursor.
+    fn increment(&mut self, ed: &mut Ed, delta: i64) {
+        let p = ed.p.min(ed.t.len());
+        let (l0, l1) = (ls(&ed.t, p), le(&ed.t, p));
+        let digit = |c: char| c.is_ascii_digit();
+        let start = if p < l1 && digit(ed.t[p]) {
+            let mut a = p;
+            while a > l0 && digit(ed.t[a - 1]) {
+                a -= 1;
+            }
+            Some(a)
+        } else {
+            (p..l1).find(|&i| digit(ed.t[i]))
+        };
+        let Some(a) = start else { return };
+        let mut b = a;
+        while b < l1 && digit(ed.t[b]) {
+            b += 1;
+        }
+        // a minus sign counts unless it joins two words (`i-1`)
+        let neg = a > l0
+            && ed.t[a - 1] == '-'
+            && (a - 1 == l0
+                || !(ed.t[a - 2].is_alphanumeric() || matches!(ed.t[a - 2], '_' | ')' | ']')));
+        let digits: String = ed.t[a..b].iter().collect();
+        let Ok(v) = digits.parse::<i64>() else { return };
+        let v = if neg { -v } else { v };
+        self.save(ed);
+        let at = if neg { a - 1 } else { a };
+        let new: Vec<char> = v.saturating_add(delta).to_string().chars().collect();
+        ed.splice(at, b, &new);
+        ed.p = at + new.len() - 1;
     }
 
     fn put(&mut self, ed: &mut Ed, before: bool, n: usize) {
@@ -545,10 +624,22 @@ mod tests;
 
 #[cfg(test)]
 fn run_keys(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
+    run_keys_in(Syntax::Plain, text, p, keys)
+}
+
+/// Like `run_keys` in a text of the given kind; `⇑` is Ctrl-A and `⇓` Ctrl-X.
+#[cfg(test)]
+fn run_keys_in(syntax: Syntax, text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
     let mut v = Vim::default();
+    v.set_syntax(syntax);
     let mut ed = Ed::new(text, p);
     for k in keys.chars() {
-        let k = if k == '⎋' { ESC } else { k };
+        let k = match k {
+            '⎋' => ESC,
+            '⇑' => CTRL_A,
+            '⇓' => CTRL_X,
+            k => k,
+        };
         if v.mode == Mode::Insert {
             if k == ESC {
                 v.leave_insert(&mut ed);

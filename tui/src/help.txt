@@ -64,7 +64,7 @@ Space v  ·  Evaluation view: results / stepper / step list
 :run  :set auto|noauto  :tnew  :tdel  :tnext  :tprev  :t N  :scaffold  :view results|stepper|steps
 
 # C# code @code
-The third tool is one C# editor (vim keys, highlighting, the indentation follows the braces).
+The third tool is one C# editor (vim keys or simple editing, highlighting, completion, the indentation follows the braces; = and :format re-indent).
 Space f  ·  write the program from the specification and the structograms (asks first when
             you edited it; if the Structogram tool is empty the From spec ones are used)
 Space m  ·  the program uses the test case's values  /  reads them from the console
@@ -100,6 +100,11 @@ h j k l w b e 0 $ gg G  ·  move
 f t F T ; ,  ·  find a character
 d c y  ·  with motions or text objects (dw, ci(, yap, ...)
 x X D C s S r p P J ~ .  ·  the usual
+> < =  ·  indent / outdent / format lines with a motion (>>, <<, ==, >ip, gg=G); in visual mode a
+        count repeats it (3>). = re-indents by the brackets: C# 4 spaces, the specification and the
+        test cases 2 (a line outside every bracket keeps its indentation there); trailing blanks go
+Ctrl-a / Ctrl-x  ·  add / subtract 1 (or a count) to the number under or after the cursor
+o  ·  after a line that ends in { ( [ the new line is one level deeper
 u / Ctrl-r  ·  undo / redo
 v V  ·  visual mode
 * #  ·  search the word under the cursor
@@ -115,6 +120,31 @@ Alt-1 .. Alt-6  ·  ∈ ∀ ∃ ≠ ≤ ≥ (some terminals keep Alt for themsel
 in forall exists not <= >= !=  ·  you never need the symbols: the language accepts these words
 <=  >=  !=  ·  typed, they turn into ≤ ≥ ≠ by themselves
 Ctrl-w / Ctrl-u  ·  delete word / to line start
+Ctrl-t / Ctrl-d  ·  indent / outdent the line
+Tab  ·  complete the word before the cursor (Tab / Shift-Tab cycle, a box lists the candidates);
+        after blanks it goes to the next indentation stop. In C# it knows keywords, types,
+        Console / Math / int.Parse calls, snippets (for, foreach, while, if, Main …) and the words
+        of the text; `Console.Wr` completes as a whole
+( [ { \" '  ·  the partner is added (not before a word); typing it steps over it, Backspace in an
+             empty pair takes both, a closing } first on its line steps back a level
+Enter  ·  keeps the indentation, one level deeper after { ( [ (and splits a {} pair)
+Backspace  ·  in the blanks before a line's first word it goes back one indentation level
+:format  ·  re-indent the selection or the whole text (:fmt, :indent)
+
+# Simple editing (no vim keys) @simple
+F3 or :set simple / :set vim  ·  switch between Vim keys and plain editing. In simple mode the
+        editor is always in insert mode; Esc only drops the selection.
+Ctrl-p  ·  command line (:save, :set vim ...)     F6  ·  next pane (like Ctrl-w w)
+Shift + arrows / Home / End / PgUp / PgDn  ·  select;  Ctrl-← / Ctrl-→ move by words; Ctrl-a all
+Tab / Shift-Tab  ·  with several lines selected: indent / outdent all of them
+Ctrl-c / Ctrl-x / Ctrl-v  ·  copy / cut (the line without a selection) / paste
+Ctrl-z / Ctrl-y  ·  undo / redo
+Ctrl-/ (or Alt-/)  ·  comment the lines out or back in:  // in C# and the specification, # in test cases
+Ctrl-d  ·  duplicate the line / selection     Ctrl-l  ·  select the line
+Alt-↑ / Alt-↓  ·  move the lines;  Alt-Shift-↑ / ↓  ·  copy them
+Alt-f  ·  format (re-indent) the selection or the whole text
+Typing over a selection replaces it; brackets, quotes, Enter, Backspace and completion work as in
+insert mode above.
 
 # Evaluation pane @eval
 j / k  ·  scroll

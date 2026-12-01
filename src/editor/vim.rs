@@ -5,7 +5,7 @@
 use eframe::egui::{self, Event, Id, Key, Modifiers, text::CCursor, text::CCursorRange};
 
 use super::{cursor_of, set_cursor};
-use crate::vim::{BACK, CTRL_R, ENTER, ESC, Vim, clamp_normal};
+use crate::vim::{BACK, CTRL_A, CTRL_R, CTRL_X, ENTER, ESC, Vim, clamp_normal};
 
 /// Run the keys of this frame. Call before the `TextEdit` is shown, while it has focus.
 /// Insert mode leaves everything to the `TextEdit` except Escape; the other modes run the
@@ -87,6 +87,8 @@ fn take_keys(ctx: &egui::Context) -> Vec<char> {
                 let k = if modifiers.command || modifiers.ctrl {
                     match key {
                         Key::R => Some(CTRL_R),
+                        Key::A => Some(CTRL_A),
+                        Key::X => Some(CTRL_X),
                         Key::OpenBracket => Some(ESC),
                         Key::Z if modifiers.shift => Some(CTRL_R),
                         Key::Z => Some('u'),

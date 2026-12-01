@@ -147,6 +147,9 @@ It also rejects what the online editor rejects: `→`, `∧`/`∨`, `ABS`, `elem
 - Syntax highlighting, line numbers and context-aware completion: block headers at the start of a line, set names after `∈`, and the variables, types and functions you've declared.
 - Patterns and quantifiers insert as snippets, e.g. `SUM` becomes `SUM(i=1..n, |)`. Use ↑↓ to choose, Tab or Enter to insert, Esc to close.
 - Special characters: the symbol buttons, **Alt+1 … Alt+6** (**⌥1 … ⌥6** on macOS) for ∈ ∀ ∃ ≠ ≤ ≥, or type `forall`, `exists`, `leq` and let completion turn them into symbols. `<=`, `>=` and `!=` typed by hand become ≤ ≥ ≠.
+- Editing aids in all three editors (Vim keys on or off): **Tab** on several selected lines indents all of them and **Shift+Tab** outdents (Tab elsewhere goes to the next indentation stop); **Ctrl+/** comments lines (`//`, `#` in test cases); **Alt+↑/↓** moves lines and **Alt+Shift+↑/↓** copies them; **Alt+Shift+F** re-indents the selection or the whole text; Enter keeps the indentation and goes one level deeper after `{`, `(` or `[`; brackets and quotes close themselves (typing the closer steps over it, Backspace takes an empty pair, typing a bracket over a selection wraps it); Backspace in the leading blanks goes back one level.
+- Vim keys: besides the motions and operators, `=` formats with a motion (`==`, `=ip`, `gg=G`, Visual `=`) by the brackets (C#: 4 spaces, specification and test cases: 2), `>` / `<` indent by the language's unit (a Visual count repeats it), **Ctrl-A / Ctrl-X** add to and subtract from the number under the cursor, and `o` indents after an opening bracket.
+- The C# editor completes keywords, types, `Console` / `Math` / `int.Parse` calls, statement snippets (`for`, `foreach`, `while`, `if`, `Main` …, continuation lines take the indentation) and the words already in the text.
 - Light, dark or system theme, and an adjustable font size.
 
 ## Stuki (structograms)

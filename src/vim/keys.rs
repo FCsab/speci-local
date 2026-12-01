@@ -41,7 +41,10 @@ impl Vim {
             }
             'o' | 'O' => {
                 self.save(ed);
-                let indent = indent_of(&ed.t, l0);
+                let mut indent = indent_of(&ed.t, l0);
+                if c == 'o' && edit::opens_block(&ed.t[l0..l1], self.syntax) {
+                    indent.extend(vec![' '; self.syntax.unit()]);
+                }
                 if c == 'o' {
                     let mut v = vec!['\n'];
                     v.extend_from_slice(&indent);
@@ -89,6 +92,8 @@ impl Vim {
                 }
             }
             'p' | 'P' => self.put(ed, c == 'P', n),
+            CTRL_A => self.increment(ed, n as i64),
+            CTRL_X => self.increment(ed, -(n as i64)),
             'u' => self.undo(ed, n, false),
             CTRL_R => self.undo(ed, n, true),
             '.' => {
@@ -122,7 +127,7 @@ impl Vim {
                 };
                 self.anchor = p;
             }
-            'd' | 'c' | 'y' | '>' | '<' => return self.operator(ed, c, n1, rest),
+            'd' | 'c' | 'y' | '>' | '<' | '=' => return self.operator(ed, c, n1, rest),
             'g' if rest.first() == Some(&'~') => return self.operator(ed, '~', n1, &rest[1..]),
             'g' if rest.first() == Some(&'u') => return self.operator(ed, 'u', n1, &rest[1..]),
             'g' if rest.first() == Some(&'U') => return self.operator(ed, 'U', n1, &rest[1..]),
@@ -228,12 +233,14 @@ impl Vim {
             'Y' => Some(('y', Kind::Line)),
             'c' | 's' => Some(('c', kind)),
             'C' | 'S' | 'R' => Some(('c', Kind::Line)),
-            '>' | '<' | '~' | 'u' | 'U' => Some((c, kind)),
+            '>' | '<' | '=' | '~' | 'u' | 'U' => Some((c, kind)),
             _ => None,
         };
         if let Some((op, kind)) = op {
             let a = self.anchor;
+            self.times = n;
             self.apply(ed, op, a, p, kind);
+            self.times = 0;
             if self.mode != Mode::Insert {
                 self.mode = Mode::Normal;
             }

@@ -26,6 +26,22 @@ pub fn keys(app: &mut App, s: &str) {
                 "lt" => KeyEvent::new(KeyCode::Char('<'), KeyModifiers::NONE),
                 "Space" => KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
                 "F5" => KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE),
+                "F3" => KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE),
+                "F6" => KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+                "Up" => KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+                "Down" => KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                "Left" => KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+                "Right" => KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+                "S-Up" => KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT),
+                "S-Down" => KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT),
+                "S-Left" => KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT),
+                "S-Right" => KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+                "C-Left" => KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL),
+                "C-Home" => KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL),
+                "A-Up" => KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
+                "A-Down" => KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+                "AS-Up" => KeyEvent::new(KeyCode::Up, KeyModifiers::ALT | KeyModifiers::SHIFT),
+                "AS-Down" => KeyEvent::new(KeyCode::Down, KeyModifiers::ALT | KeyModifiers::SHIFT),
                 n if n.starts_with("C-") => KeyEvent::new(
                     KeyCode::Char(n.chars().nth(2).unwrap()),
                     KeyModifiers::CONTROL,
@@ -704,8 +720,9 @@ fn an_edited_program_is_kept_and_converting_asks_first() {
 #[test]
 fn csharp_editing_indents_and_tabs() {
     let mut a = code_app();
+    // the closing brace comes with the opening one
     keys(&mut a, "ggdGiclass A {<CR>x;<Esc>");
-    assert_eq!(a.code.text(), "class A {\n    x;");
+    assert_eq!(a.code.text(), "class A {\n    x;\n}");
     keys(&mut a, "ggdGi{}<Esc>i<CR><Esc>");
     assert_eq!(a.code.text(), "{\n    \n}");
     keys(&mut a, "ggdGi<Tab>y<Esc>");
@@ -1063,4 +1080,120 @@ fn the_friendly_console_program_is_a_toggle() {
     for want in ["Space N", ":friendly", "no break / continue / return"] {
         assert!(all.contains(want), "help lacks {want}");
     }
+}
+
+/// The code tool with `text` in the editor, the cursor at its start.
+fn code_with(text: &str) -> App {
+    let mut a = code_app();
+    a.code.ed.set_text(text);
+    keys(&mut a, "gg");
+    a
+}
+
+#[test]
+fn equals_formats_the_program_and_format_command_does_too() {
+    let mut a = code_with("class A {\nint x;\n   void M() {\nf();\n}\n}");
+    keys(&mut a, "gg=G");
+    assert_eq!(
+        a.code.text(),
+        "class A {\n    int x;\n    void M() {\n        f();\n    }\n}"
+    );
+    let mut a = code_with("{\n   a;\n}");
+    keys(&mut a, ":format<CR>");
+    assert_eq!(a.code.text(), "{\n    a;\n}");
+}
+
+#[test]
+fn brackets_close_themselves_and_backspace_takes_the_pair() {
+    let mut a = code_with("");
+    keys(&mut a, "iWrite(\"x\"<Esc>");
+    assert_eq!(a.code.text(), "Write(\"x\")");
+    keys(&mut a, "ggdGif(<BS>x<Esc>");
+    assert_eq!(a.code.text(), "fx");
+}
+
+#[test]
+fn tab_completes_csharp_and_a_popup_lists_the_candidates() {
+    let mut a = code_with("");
+    keys(&mut a, "iConsole.Wr<Tab>");
+    assert_eq!(a.code.text(), "Console.WriteLine();");
+    let screen = render(&mut a, 150, 40);
+    assert!(screen.contains("Console.Write"), "{screen}");
+    keys(&mut a, "x<Esc>");
+    assert_eq!(a.code.text(), "Console.WriteLine(x);");
+    // without a word in front, Tab indents
+    keys(&mut a, "ggdGi<Tab><Tab>q<Esc>");
+    assert_eq!(a.code.text(), "        q");
+}
+
+#[test]
+fn ctrl_t_and_ctrl_d_shift_the_line_in_insert_mode() {
+    let mut a = code_with("x");
+    keys(&mut a, "A<C-t>y<Esc>");
+    assert_eq!(a.code.text(), "    xy");
+    keys(&mut a, "A<C-d>z<Esc>");
+    assert_eq!(a.code.text(), "xyz");
+}
+
+#[test]
+fn simple_mode_selects_indents_and_undoes() {
+    let mut a = code_with("a\nb\nc");
+    keys(&mut a, ":set simple<CR>");
+    assert!(a.vim.is_simple());
+    keys(&mut a, "<C-Home><S-Down><S-Down><Tab>");
+    assert_eq!(a.code.text(), "    a\n    b\nc");
+    keys(&mut a, "<S-Tab>");
+    assert_eq!(a.code.text(), "a\nb\nc");
+    keys(&mut a, "<C-z>");
+    assert_eq!(a.code.text(), "    a\n    b\nc");
+    keys(&mut a, "<C-y>");
+    assert_eq!(a.code.text(), "a\nb\nc");
+    // comment the same lines out and back
+    keys(&mut a, "<C-Home><S-Down><S-Down><C-/>");
+    assert_eq!(a.code.text(), "// a\n// b\nc");
+    keys(&mut a, "<C-/>");
+    assert_eq!(a.code.text(), "a\nb\nc");
+}
+
+#[test]
+fn simple_mode_types_over_the_selection_and_edits_lines() {
+    let mut a = code_with("abc\ndef");
+    keys(&mut a, "<F3>");
+    assert!(a.vim.is_simple());
+    keys(&mut a, "<S-Right><S-Right>X");
+    assert_eq!(a.code.text(), "Xc\ndef");
+    keys(&mut a, "<A-Down>");
+    assert_eq!(a.code.text(), "def\nXc");
+    keys(&mut a, "<AS-Down>");
+    assert_eq!(a.code.text(), "def\nXc\nXc");
+    keys(&mut a, "<C-a><BS>");
+    assert_eq!(a.code.text(), "");
+    keys(&mut a, "<C-z>");
+    assert_eq!(a.code.text(), "def\nXc\nXc");
+    // back to Vim keys: Esc leaves Insert mode again
+    keys(&mut a, "<F3>");
+    assert!(!a.vim.is_simple());
+    keys(&mut a, "<Esc>");
+}
+
+#[test]
+fn simple_mode_keeps_the_indentation_and_formats() {
+    let mut a = code_with("");
+    keys(&mut a, ":set simple<CR>");
+    keys(&mut a, "{<CR>a;");
+    assert_eq!(a.code.text(), "{\n    a;\n}");
+    keys(&mut a, "<A-F>");
+    assert_eq!(a.code.text(), "{\n    a;\n}");
+}
+
+#[test]
+fn simple_mode_switches_panes_and_opens_the_command_line() {
+    let mut a = fresh();
+    keys(&mut a, ":set simple<CR>");
+    let before = a.focus;
+    keys(&mut a, "<F6>");
+    assert_ne!(a.focus, before);
+    keys(&mut a, "<C-p>");
+    keys(&mut a, "set vim<CR>");
+    assert!(!a.vim.is_simple());
 }

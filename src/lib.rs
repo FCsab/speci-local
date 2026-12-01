@@ -13,6 +13,7 @@ pub mod csharp;
 pub mod data;
 pub mod diag;
 pub mod dotnet;
+pub mod edit;
 #[cfg(feature = "gui")]
 mod editor;
 pub mod eval;

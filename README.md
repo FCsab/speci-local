@@ -150,6 +150,10 @@ Azt is elutasítja, amit az online szerkesztő elutasít: `→`, `∧`/`∨`, `A
 - Különleges karakterek: a szimbólumgombok, az **Alt+1 … Alt+6** (macOS-en **⌥1 … ⌥6**) az ∈ ∀ ∃ ≠ ≤ ≥ jelekhez, vagy írd be, hogy `forall`, `exists`, `leq`, és a kiegészítés szimbólummá alakítja. A kézzel beírt `<=`, `>=` és `!=` átalakul ≤ ≥ ≠ jellé.
 - Világos, sötét vagy a rendszert követő téma, és állítható betűméret.
 
+- Szerkesztési segédletek mindhárom szerkesztőben (Vim-billentyűkkel és anélkül): több kijelölt sorra a **Tab** mindet beljebb húzza, a **Shift+Tab** kijjebb (máshol a Tab a következő behúzási szintre ugrik); **Ctrl+/** megjegyzésbe teszi a sorokat (`//`, a tesztesetekben `#`); **Alt+↑/↓** mozgatja, **Alt+Shift+↑/↓** másolja a sorokat; **Alt+Shift+F** újra behúzza a kijelölést vagy az egész szöveget; az Enter megtartja a behúzást, `{`, `(` vagy `[` után egy szinttel beljebb kezd; a zárójelek és idézőjelek maguktól záródnak (a záró jel beírása átlép rajta, a Backspace az üres párt törli, kijelölés fölé zárójelet írva körbeveszi).
+- Vim: az `=` mozgással formáz (`==`, `=ip`, `gg=G`, Visual `=`) a zárójelek szerint (C#: 4, specifikáció és tesztesetek: 2 szóköz), a `>` / `<` a nyelv egységével húz be (Visual módban a szám ismétli), a **Ctrl-A / Ctrl-X** a kurzor alatti számot növeli/csökkenti, az `o` nyitó zárójel után beljebb kezd.
+- A C# szerkesztő kiegészíti a kulcsszavakat, típusokat, a `Console` / `Math` / `int.Parse` hívásokat, az utasítás-sablonokat (`for`, `foreach`, `while`, `if`, `Main` …) és a szövegben már szereplő szavakat.
+
 ## Stuki (struktogramok)
 
 A két szerkesztő között az eszköztár **Specification** / **Stuki** füleivel lehet váltani. Mindkét fülnek saját fájlja van, és az Új, Megnyitás, Mentés, Másolás és Beillesztés (és a billentyűparancsaik) mindig az aktuális fülre vonatkoznak.
