@@ -306,8 +306,8 @@ impl Gen<'_> {
                     return;
                 }
                 if let Some(n) = self.element(t) {
-                    let v = self.value(v, out);
-                    out.push(stmt(format!("{}:={v}", self.text(t))));
+                    let target = self.text(t);
+                    self.assign_value(&target, v, out);
                     self.assigned.insert(n.clone());
                     self.elems.insert(n);
                     return;
@@ -368,7 +368,68 @@ impl Gen<'_> {
             let args = std::slice::from_ref(body);
             return self.pattern(name, var, lo, Some(hi), args, ts, out);
         }
-        let v = self.value(v, out);
-        out.push(stmt(format!("{}:={v}", self.text(t))));
+        let target = self.text(t);
+        self.assign_value(&target, v, out);
+    }
+
+    /// `target:=v`. Cases (`{a, ha c; b, ha d; e egyébként}`) become decisions that assign in
+    /// each branch: an `if`/`else` for one condition with an `egyébként`, otherwise a multi-way
+    /// decision (the first case that holds is taken, like in the cases themselves).
+    pub(super) fn assign_value(&mut self, target: &str, v: &Expr, out: &mut Vec<Node>) {
+        let ExprKind::Cases(arms, otherwise) = &*v.kind else {
+            let v = self.value(v, out);
+            out.push(stmt(format!("{target}:={v}")));
+            return;
+        };
+        // what the conditions compute is done before the decision, and every branch may use it;
+        // what only a value needs is computed in its own branch
+        let mut done = vec![];
+        let mut branches = vec![];
+        for (value, cond) in arms {
+            let cond = conjuncts(cond)
+                .into_iter()
+                .map(|c| {
+                    if !contains_lift(c) {
+                        return self.conj_part(c);
+                    }
+                    let t = self.value_cached(c, out, &mut done);
+                    match &*c.kind {
+                        ExprKind::Bin(BinOp::Or | BinOp::Imp, ..) => format!("({t})"),
+                        _ => t,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(&format!(" {} ", self.w.and));
+            branches.push((Some(cond), value));
+        }
+        if let Some(rest) = otherwise {
+            branches.push((None, rest));
+        }
+        let mut branches: Vec<_> = branches
+            .into_iter()
+            .map(|(cond, value)| {
+                let mut body = vec![];
+                let value = self.value_cached(value, &mut body, &mut done.clone());
+                body.push(stmt(format!("{target}:={value}")));
+                (cond, body)
+            })
+            .collect();
+        if let [(Some(cond), yes), (None, no)] = branches.as_mut_slice() {
+            out.push(node(Kind::If {
+                cond: Rich::plain(cond),
+                yes: seq(std::mem::take(yes)),
+                no: seq(std::mem::take(no)),
+            }));
+            return;
+        }
+        let cases = branches
+            .into_iter()
+            .map(|(cond, body)| Case {
+                id: fresh_id(),
+                cond: cond.map(|c| Rich::plain(&c)),
+                body: seq(body),
+            })
+            .collect();
+        out.push(node(Kind::Switch { cases }));
     }
 }

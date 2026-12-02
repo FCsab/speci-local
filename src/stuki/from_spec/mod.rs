@@ -417,45 +417,56 @@ impl Gen<'_> {
                 t
             }
             _ if let Some((m, k)) = projection(e) => self.computed_slots(m, out)[k].clone(),
-            _ => {
-                // compute the outermost patterns first, then use their variables
-                let mut parts = vec![];
-                let mut pending = vec![e];
-                let mut lifts = vec![];
-                while let Some(x) = pending.pop() {
-                    if lifted(x) {
-                        lifts.push(x);
-                    } else {
-                        let mut c = x.children();
-                        c.reverse();
-                        pending.extend(c);
-                    }
-                }
-                lifts.sort_by_key(|x| x.start);
-                // the same pattern written twice (`{KERES(…).2, ha KERES(…).1; …}`) is computed once
-                let mut done: Vec<(String, Vec<String>)> = vec![];
-                for x in lifts {
-                    let (whole, k) = match projection(x) {
-                        Some((m, k)) => (m, Some(k)),
-                        None => (x, None),
-                    };
-                    let key = self.text(whole);
-                    let slots = match done.iter().find(|(t, _)| *t == key) {
-                        Some((_, slots)) => slots.clone(),
-                        None => {
-                            let slots = match k {
-                                Some(_) => self.computed_slots(whole, out),
-                                None => vec![self.value(whole, out)],
-                            };
-                            done.push((key, slots.clone()));
-                            slots
-                        }
-                    };
-                    parts.push((x.start, x.end, slots[k.unwrap_or(0)].clone()));
-                }
-                self.bare(e, self.render(e, &self.renames, parts))
+            _ => self.value_cached(e, out, &mut vec![]),
+        }
+    }
+
+    /// Like `value`, but the patterns already computed (in `done`, by their text) are reused,
+    /// and the ones computed now are added.
+    pub(super) fn value_cached(
+        &mut self,
+        e: &Expr,
+        out: &mut Vec<Node>,
+        done: &mut Vec<(String, Vec<String>)>,
+    ) -> String {
+        if !contains_lift(e) {
+            return self.text(e);
+        }
+        // compute the outermost patterns first, then use their variables
+        let mut parts = vec![];
+        let mut pending = vec![e];
+        let mut lifts = vec![];
+        while let Some(x) = pending.pop() {
+            if lifted(x) {
+                lifts.push(x);
+            } else {
+                let mut c = x.children();
+                c.reverse();
+                pending.extend(c);
             }
         }
+        lifts.sort_by_key(|x| x.start);
+        // the same pattern written twice (`{KERES(…).2, ha KERES(…).1; …}`) is computed once
+        for x in lifts {
+            let (whole, k) = match projection(x) {
+                Some((m, k)) => (m, Some(k)),
+                None => (x, None),
+            };
+            let key = self.text(whole);
+            let slots = match done.iter().find(|(t, _)| *t == key) {
+                Some((_, slots)) => slots.clone(),
+                None => {
+                    let slots = match k {
+                        Some(_) => self.computed_slots(whole, out),
+                        None => vec![self.value(whole, out)],
+                    };
+                    done.push((key, slots.clone()));
+                    slots
+                }
+            };
+            parts.push((x.start, x.end, slots[k.unwrap_or(0)].clone()));
+        }
+        self.bare(e, self.render(e, &self.renames, parts))
     }
 
     /// The variables that hold every part of a tuple-valued pattern, after its steps.
@@ -534,6 +545,16 @@ impl Gen<'_> {
                     .collect();
                 body.splice(0..0, defaults);
                 format!("({})", ts.join(", "))
+            }
+            // cases: a decision that sets the returned variable in each branch
+            ExprKind::Cases(..) => {
+                let ret = self.fresh("ret");
+                if let [ty] = f.cod.as_slice() {
+                    let ty = self.type_text(ty);
+                    self.local(&ret, &ty);
+                }
+                self.assign_value(&ret, &f.body, &mut body);
+                ret
             }
             _ => self.value(&f.body, &mut body),
         };

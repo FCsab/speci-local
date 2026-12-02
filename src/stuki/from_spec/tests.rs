@@ -351,7 +351,7 @@ fn a_pattern_written_twice_is_computed_once() {
     );
     assert!(
         out.ends_with(
-            "vars van:Logikai, ind, j:Egész\nj:=1\n[while j≤n és nem (t[j]=0)]\n  j:=j+1\nvan:=j≤n\n[if van]\n  ind:=j\nreturn {ind, ha van; n egyébként}\n"
+            "vars ret, ind, j:Egész, van:Logikai\nj:=1\n[while j≤n és nem (t[j]=0)]\n  j:=j+1\nvan:=j≤n\n[if van]\n  ind:=j\n  ret:=ind\n[else]\n  ret:=n\nreturn ret\n"
         ),
         "{out}"
     );
@@ -391,4 +391,63 @@ fn a_function_returning_a_search_starts_the_index_at_zero() {
     let t = "n: 3\nx: [1, 2, 3]\nok: false\n";
     let v = runner.test(t, &std::sync::atomic::AtomicBool::new(false));
     assert!(v.pass, "{}", v.message);
+}
+
+#[test]
+fn cases_become_a_multi_way_decision() {
+    let out =
+        outline_of("In:\nx∈Z\nOut:\ns∈Z\nPre:\n-\nPost:\ns={1, if x>0; 2, if x<0; 0 otherwise}\n");
+    assert_eq!(
+        out,
+        "== T\nIn: x\n[case x>0]\n  s:=1\n[case x<0]\n  s:=2\n[case else]\n  s:=0\nOut: s\n"
+    );
+    // Hungarian words, and no `egyébként`: no default case
+    let out = outline_of("Be:\nx∈Z\nKi:\ns∈Z\nEf:\n-\nUf:\ns={x, ha x>0; -x, ha x<0}\n");
+    assert_eq!(
+        out,
+        "== T\nBe: x\n[case x>0]\n  s:=x\n[case x<0]\n  s:=-x\nKi: s\n"
+    );
+}
+
+#[test]
+fn one_case_and_an_otherwise_is_an_if() {
+    let out = outline_of("Be:\nx∈Z\nKi:\ns∈Z\nEf:\n-\nUf:\ns={x, ha x>0; 0 egyébként}\n");
+    assert_eq!(
+        out,
+        "== T\nBe: x\n[if x>0]\n  s:=x\n[else]\n  s:=0\nKi: s\n"
+    );
+}
+
+#[test]
+fn cases_assigned_to_an_element_and_with_a_pattern_in_a_branch() {
+    let out = outline_of(
+        "Be:\nn∈N,\nx∈Z[1..n]\nKi:\ny∈Z[1..n]\nEf:\n-\nUf:\n∀i∈[1..n]:(y[i]={1, ha x[i]>0; 0 egyébként})\n",
+    );
+    assert!(
+        out.contains("[if x[i]>0]\n    y[i]:=1\n  [else]\n    y[i]:=0\n"),
+        "{out}"
+    );
+    let out = outline_of(
+        "Be:\nn∈N,\nx∈Z[1..n]\nKi:\ns∈Z\nEf:\n-\nUf:\ns={SUM(i=1..n, x[i]), ha x[1]>0; 0 egyébként}\n",
+    );
+    assert!(
+        out.ends_with(
+            "[if x[1]>0]\n  s2:=0\n  [while i=1..n]\n    s2:=s2+x[i]\n  s:=s2\n[else]\n  s:=0\nKi: s\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("SUM"), "{out}");
+}
+
+#[test]
+fn a_function_defined_by_cases_is_a_decision_that_sets_the_result() {
+    let out = outline_of(
+        "// title: adev\nIn: n∈N, arr∈C[1..n]\nOut: adev∈S\nFv: set: Z x Z -> S, set(adam, eva) = {\n  \"EVA\", if eva > adam;\n  \"ADAM\", if adam > eva;\n  \"DONTETLEN\" otherwise\n}\nPre: n ≥ 1\nPost: adev = set(COUNT(i=1..n, arr[i] = 'A'), COUNT(i=1..n, arr[i] = 'E'))\n",
+    );
+    assert!(
+        out.contains(
+            "== set(adam:Integer, eva:Integer):String\nvars ret:String\n[case eva > adam]\n  ret:=\"EVA\"\n[case adam > eva]\n  ret:=\"ADAM\"\n[case else]\n  ret:=\"DONTETLEN\"\nreturn ret\n"
+        ),
+        "{out}"
+    );
 }

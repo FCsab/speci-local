@@ -51,6 +51,16 @@ const CASES: &[(&str, &str, &str)] = &[
         "Be:\nn∈N,\nx∈Z[1..n]\nKi:\nvan∈L\nFv:\njo:N->L, jo(i)=x[i]>0 és x[i] mod 2=0\nEf:\n-\nUf:\nvan=∃i∈[1..n]:(jo(i))\n",
         "n: 3\nx: [1, -4, 6]\nvan: true\n",
     ),
+    (
+        "a function defined by cases that use a search",
+        "Be: n∈N, pontok∈Z[1..n]\nKi: db∈N\nFv: elsoUres:Z[]->N,\nelsoUres(t)={KERES(j=1..n,t[j]=0).2, ha KERES(j=1..n,t[j]=0).1; n egyébként}\nEf: -\nUf: db=elsoUres(pontok)\n",
+        "n: 4\npontok: [3, 0, 2, 0]\ndb: 2\n",
+    ),
+    (
+        "a function defined by cases",
+        "In: n∈N, arr∈C[1..n]\nOut: adev∈S\nFv: set: Z x Z -> S, set(adam, eva) = {\n  \"EVA\", if eva > adam;\n  \"ADAM\", if adam > eva;\n  \"DONTETLEN\" otherwise\n}\nPre: n ≥ 1\nPost: adev = set(COUNT(i=1..n, arr[i] = 'A'), COUNT(i=1..n, arr[i] = 'E'))\n",
+        "n: 9\narr: ['A','E','A','E','A','E','A','E','E']\nadev: \"EVA\"\n",
+    ),
 ];
 
 fn passes(program: &Program, spec_text: &str, test: &str) -> Result<(), String> {
@@ -116,4 +126,29 @@ fn to_stuki_of_the_generated_program_passes_the_tests() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_function_defined_by_cases_computes_its_branch() {
+    let (_, spec_text, test) = CASES
+        .iter()
+        .find(|c| c.0 == "a function defined by cases")
+        .unwrap();
+    let spec = parse(spec_text).unwrap();
+    let built = from_spec(&spec, "T");
+    assert!(built.unset.is_empty());
+    let runner = Runner::new(&built.program, &spec).unwrap();
+    let v = runner.test(test, &AtomicBool::new(false));
+    assert!(v.pass, "{}", v.message);
+    assert_eq!(v.values, [("adev".to_string(), "\"EVA\"".to_string())]);
+    // 4 A and 5 E → EVA; equal counts → the `otherwise` branch
+    let tie = test
+        .replace("'A','E','A','E','A','E','A','E','E'", "'A','E'")
+        .replace("n: 9", "n: 2");
+    let v = runner.test(&tie, &AtomicBool::new(false));
+    assert!(v.pass, "{}", v.message);
+    assert_eq!(
+        v.values,
+        [("adev".to_string(), "\"DONTETLEN\"".to_string())]
+    );
 }
