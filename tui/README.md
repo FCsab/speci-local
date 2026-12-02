@@ -50,6 +50,7 @@ The mouse is never needed (and never captured, so you can still select text with
 | `Space t` `d` `s` | new test case, delete test case, insert variable names |
 | `Space f` (`:fromspec`) | **convert the specification into structograms** (in the Code tool: into a C# program) |
 | `Space m` `r` `x` `i` `b` | Code tool: mode test/console, run, stop, fill input, carbon link |
+| `Space S` (Code tool, `:savecs [file]`) | save **only the C# program** as a `.cs` file (the project is not written) |
 | `Space a` / `T` | auto-evaluation / light-dark colors |
 | `:` | command line: `:w :wq :q :q! :e :run :tnew :tdel :t N :set light` … |
 
@@ -70,7 +71,8 @@ and runs it with the `dotnet` on the `PATH` (Linux, macOS, Windows), `Space x` s
 errors mark their lines (`Enter` in the output jumps to the first, `]e` / `[e` walk them). In
 the console mode the **expected output** of the test case is shown under the input and, after a
 run, the output is compared with it. `Space b` copies a carbon.now.sh link that shows the program
-as an image (`B` opens it in the browser). The program is saved in the `.sp` file together with
+as an image (`B` opens it in the browser). `Space S` (`:savecs [file]`) saves the program alone as a `.cs`
+file: it asks for the name (the one used last is filled in) and leaves the project file alone. The program is saved in the `.sp` file together with
 the specification, the tests and the structograms.
 
 **Evaluation pane**: results with the explanation of every problem (`Enter` jumps to it in the

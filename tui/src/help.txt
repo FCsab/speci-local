@@ -81,11 +81,12 @@ Space s  ·  C# -> structograms: every method of the program becomes a structogr
 Space u  ·  links: C# -> Stuki link / STUKI1: line (c / C), web link, decode ...
 Space i  ·  console mode: fill the input box from the test case
 Space y or c  ·  copy the program;  Space b / B  ·  copy / open a carbon.now.sh link
+Space S  ·  save only the C# program as a .cs file (asks for the name; the project is not written)
 ]t / [t  ·  test case the program is made for;  ]e / [e  ·  next compiler error
 Tab / Shift-Tab  ·  program, console input (console mode only), output
 Output pane: j k Ctrl-d Ctrl-u gg G scroll,  Enter jumps to the first compile error
 Console mode while the program runs: Enter on a line of the input box sends it (:send text too)
-:convert  :mode test|console  :functions  :friendly  :run  :stop  :fill  :carbon [open]  :send text  :notes
+:convert  :mode test|console  :functions  :friendly  :run  :stop  :fill  :carbon [open]  :savecs [file]  :send text  :notes
 :fromcode  :csurl  :csline  :weblink  :openweb
 :notes  ·  what the conversion could not translate (the // TODO lines) or guessed
 Under the input box the test case's expected output is shown, and after a run

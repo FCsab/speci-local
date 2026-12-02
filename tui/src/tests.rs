@@ -1197,3 +1197,175 @@ fn simple_mode_switches_panes_and_opens_the_command_line() {
     keys(&mut a, "set vim<CR>");
     assert!(!a.vim.is_simple());
 }
+
+// ------------------------------------------------------------------ one header for the editors
+
+/// The top border of the panes: the row under the tab bar. It must hold `title`.
+fn header_row(screen: &str, title: &str) -> String {
+    let row = screen.lines().nth(1).unwrap_or_default().to_string();
+    assert!(row.contains(title), "no header with {title}\n{screen}");
+    row
+}
+
+/// All three tools head their editor the same way: the name, `●` after it while there are
+/// unsaved changes, and on the right the settings, then the position.
+#[test]
+fn the_three_editors_have_the_same_header() {
+    // Specification: the name and the cursor
+    let mut a = fresh();
+    let row = header_row(&render(&mut a, 150, 40), "1 Specification");
+    assert!(!row.contains('●'), "{row}");
+    assert!(row.contains("1:1"), "{row}");
+    keys(&mut a, "GoUf: x<Esc>");
+    let row = header_row(&render(&mut a, 150, 40), "1 Specification");
+    assert!(row.contains("1 Specification ●"), "{row}");
+
+    // Code: the settings, then the cursor
+    let mut a = code_app();
+    let row = header_row(&render(&mut a, 150, 40), "1 C# program");
+    assert!(!row.contains('●'), "{row}");
+    let (settings, cursor) = (row.find("test values · test 1/1"), row.find("1:1"));
+    assert!(settings.is_some() && cursor > settings, "{row}");
+    keys(&mut a, "GoUx<Esc>");
+    let row = header_row(&render(&mut a, 150, 40), "1 C# program");
+    assert!(row.contains("1 C# program ●"), "{row}");
+
+    // Structogram: the diagram stands for the cursor, and the change is marked as well
+    let mut a = fresh();
+    keys(&mut a, "<Space>2");
+    let row = header_row(&render(&mut a, 150, 40), "Structogram");
+    assert!(row.contains("diagram 1/1"), "{row}");
+    assert!(!row.contains('●'), "{row}");
+    keys(&mut a, "<Space>f");
+    settle(&mut a);
+    assert!(a.stuki.dirty());
+    let row = header_row(&render(&mut a, 150, 40), "Structogram");
+    assert!(row.contains("Structogram ●"), "{row}");
+}
+
+/// With one pane at a time the header is the strip of the tool's panes, in both tools that
+/// have several.
+#[test]
+fn the_narrow_header_marks_the_shown_pane() {
+    let mut a = fresh();
+    let s = render(&mut a, 60, 20);
+    assert!(s.contains("[1 Spec] 2 Data 3 Eval"), "{s}");
+    let mut a = code_app();
+    let s = render(&mut a, 60, 20);
+    assert!(s.contains("[1 Code] 3 Output"), "{s}");
+    keys(&mut a, "<Space>m");
+    let s = render(&mut a, 60, 20);
+    assert!(s.contains("[1 Code] 2 Input 3 Output"), "{s}");
+}
+
+// ------------------------------------------------------------------ saving the C# program
+
+fn temp_dir(test: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("speci-tui-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// `:savecs name` writes the program and only the program; the project is left alone.
+#[test]
+fn savecs_writes_only_the_program() {
+    let dir = temp_dir("savecs");
+    let mut a = code_app();
+    let text = a.code.text();
+    let dirty = a.code.dirty();
+    keys(
+        &mut a,
+        &format!(":savecs {}<CR>", dir.join("Feladat").display()),
+    );
+    let file = dir.join("Feladat.cs");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert!(a.status.contains("Saved the C# program"), "{}", a.status);
+    assert_eq!(a.code.path.as_deref(), Some(file.as_path()));
+    // not a project save: no path, nothing marked saved, no other file
+    assert!(a.path.is_none() && a.code.dirty() == dirty);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    // an edited program is what the next save writes
+    keys(&mut a, "GoUclass B { }<Esc>");
+    keys(&mut a, &format!(":savecs {}<CR>", file.display()));
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("class B { }")
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `Space S` of the Code tool asks for the name (the last one is filled in) and does not
+/// nag about replacing the file it saved before.
+#[test]
+fn leader_shift_s_saves_the_program_through_the_browser() {
+    let dir = temp_dir("leader-s");
+    let file = dir.join("Elozo.cs");
+    let mut a = code_app();
+    a.code.path = Some(file.clone());
+    keys(&mut a, "<Space>S");
+    let s = render(&mut a, 120, 30);
+    assert!(s.contains("Elozo"), "{s}");
+    keys(&mut a, "<CR>");
+    assert!(file.exists(), "{}", a.status);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), a.code.text());
+    // the same file again: replaced at once
+    keys(&mut a, "GoUclass C { }<Esc><Space>S<CR>");
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("class C { }")
+    );
+    // another existing file asks for a second Enter
+    let other = dir.join("Masik.cs");
+    std::fs::write(&other, "old").unwrap();
+    a.code.path = Some(dir.join("Masik"));
+    keys(&mut a, "<Space>S<CR>");
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "old");
+    assert!(a.status.contains("exists"), "{}", a.status);
+    keys(&mut a, "<CR>");
+    assert!(
+        std::fs::read_to_string(&other)
+            .unwrap()
+            .contains("class C { }")
+    );
+    // the project file was never written
+    assert!(a.path.is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn there_is_no_empty_c_sharp_file() {
+    let dir = temp_dir("empty-cs");
+    let mut a = fresh();
+    assert_eq!(a.code.text().trim(), "");
+    keys(
+        &mut a,
+        &format!(":savecs {}<CR>", dir.join("A.cs").display()),
+    );
+    assert!(a.status.contains("no C# program"), "{}", a.status);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The save dialog of the program lists `.cs` files, the project dialogs `.sp` and `.st`.
+#[test]
+fn the_browser_lists_the_files_of_its_kind() {
+    use crate::files::{Browser, Kind};
+    let dir = temp_dir("browser-kinds");
+    for f in ["a.cs", "b.sp", "c.st", "d.txt"] {
+        std::fs::write(dir.join(f), "").unwrap();
+    }
+    let names = |kind| {
+        Browser::new(true, kind, Some(&dir.join("x")), "x")
+            .entries
+            .into_iter()
+            .map(|e| e.name)
+            .filter(|n| n != "..")
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(Kind::Cs), ["a.cs"]);
+    assert_eq!(names(Kind::Spec), ["b.sp", "c.st"]);
+    assert_eq!(Kind::of(std::path::Path::new("A.CS")), Kind::Cs);
+    std::fs::remove_dir_all(&dir).ok();
+}

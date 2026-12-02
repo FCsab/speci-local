@@ -1,7 +1,7 @@
 use super::launch::create;
 use super::*;
 use crate::stuki::Stuki;
-use crate::ui::{I_COPY, I_DATA, I_GEAR, I_SPEC, I_STUKI, I_VIEW, I_WAND};
+use crate::ui::{I_COPY, I_DATA, I_DOWNLOAD, I_GEAR, I_SPEC, I_STUKI, I_VIEW, I_WAND};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::PathBuf;
@@ -716,6 +716,42 @@ fn code_tab_writes_the_program_from_the_spec() {
     h.state_mut().code.output = "3  \n\n".into(); // trailing blanks do not matter
     assert_eq!(h.state_mut().code_verdict(), Some(true));
     h.state_mut().code.output.clear();
+}
+
+/// The Code tab's "Save C#" button: it is on the bar, and what it writes is the program alone.
+#[test]
+fn code_tab_saves_only_the_program_as_a_cs_file() {
+    let mut h = code_harness();
+    h.get_by_label(&format!("{I_DOWNLOAD}  Save C#"));
+    let dir = std::env::temp_dir().join(format!("speci-local-save-cs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = h.state().code.text.clone();
+    assert!(text.contains("class Program"), "{text}");
+    let (dirty, path) = (h.state().code.dirty(), h.state().path.clone());
+    // no extension: `.cs` is added
+    h.state_mut().code_save_to(dir.join("Feladat"));
+    let file = dir.join("Feladat.cs");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert!(
+        h.state().code.status.contains("Saved the C# program"),
+        "{}",
+        h.state().code.status
+    );
+    // the project is as it was: nothing is saved or marked saved
+    assert_eq!(h.state().code.dirty(), dirty);
+    assert_eq!(h.state().path, path);
+    // an extension that is there stays; the file is replaced by the new text
+    h.state_mut().code.text = "class A { }".into();
+    h.state_mut().code_save_to(dir.join("Other.CS"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Other.CS")).unwrap(),
+        "class A { }"
+    );
+    assert!(!dir.join("Other.CS.cs").exists());
+    // a folder that is not there: the reason is on the status line
+    h.state_mut().code_save_to(dir.join("nope").join("A.cs"));
+    assert!(h.state().code.status.contains("Could not save"));
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// The Code tab's "To Stuki" button turns the program into structograms on the Stuki tab.

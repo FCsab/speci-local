@@ -19,7 +19,7 @@ use speci_local::csharp::Inputs;
 use speci_local::diag::{Diagnostic, Pane as DiagPane};
 use speci_local::eval::Trace;
 use speci_local::file::{
-    Doc, code_of, code_settings_of, from_clipboard, from_project, from_sp, to_compact,
+    Doc, code_of, code_settings_of, file_stem, from_clipboard, from_project, from_sp, to_compact,
     to_project_with,
 };
 use speci_local::parser::Spec;
@@ -163,14 +163,6 @@ fn blank() -> Doc {
         spec: "Be:\n\nKi:\n\nEf:\n-\n\nUf:\n".into(),
         tests: vec![String::new()],
     }
-}
-
-pub fn file_stem(name: &str, fallback: &str) -> String {
-    let name = name.trim();
-    let name = if name.is_empty() { fallback } else { name };
-    name.chars()
-        .map(|c| if "/\\:*?\"<>|\n".contains(c) { '_' } else { c })
-        .collect()
 }
 
 pub struct App {
@@ -805,6 +797,47 @@ impl App {
         }
     }
 
+    /// `Space S` / `:savecs`: asks where to save the C# program alone (not the project).
+    pub fn save_code(&mut self) {
+        if self.code.text().trim().is_empty() {
+            self.say("There is no C# program to save: Space f writes it");
+            return;
+        }
+        let name = self
+            .code
+            .path
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .map_or_else(
+                || file_stem(&self.doc.title, "Program"),
+                |n| n.to_string_lossy().to_string(),
+            );
+        let start = self.code.path.clone().or_else(|| self.path.clone());
+        self.overlay = Overlay::Files(Box::new(Browser::new(
+            true,
+            Kind::Cs,
+            start.as_deref(),
+            &name,
+        )));
+    }
+
+    /// Writes the C# program, and only that, to a `.cs` file.
+    pub fn save_code_to(&mut self, path: PathBuf) {
+        let text = self.code.text();
+        if text.trim().is_empty() {
+            self.say("There is no C# program to save: Space f writes it");
+            return;
+        }
+        let path = Kind::Cs.with_ext(path);
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.say(format!("Saved the C# program to {}", path.display()));
+                self.code.path = Some(path);
+            }
+            Err(e) => self.say(format!("Could not save {}: {e}", path.display())),
+        }
+    }
+
     pub fn copy_project(&mut self) {
         let text = match self.tool {
             Tool::Spec => {
@@ -1140,6 +1173,10 @@ impl App {
                     self.say("The program is not running (or not taking input)");
                 }
             }
+            "savecs" | "savecode" | "wcs" => match arg {
+                "" => self.save_code(),
+                path => self.save_code_to(PathBuf::from(path)),
+            },
             "copy" | "yank" => self.copy_project(),
             "paste" => self.paste_project(),
             "fromspec" => self.build_from_spec(),
@@ -1360,7 +1397,7 @@ impl App {
                     self.say(match self.tool {
                         Tool::Spec => "SPC: r run  f →structogram  t/d test  s scaffold  a auto  v view  u links  w save  o open  n new  y copy  p paste  q quit  ? help",
                         Tool::Stuki => "SPC: f build from spec  c copy picture  u links  w save  o open  n new  y copy  p paste  1/2/3 tool  q quit  ? help",
-                        Tool::Code => "SPC: f from spec+stuki  m mode  r run  x stop  i fill input  s →structogram  N friendly  u links  b/B carbon  y copy  w save  1/2/3 tool  q quit  ? help",
+                        Tool::Code => "SPC: f from spec+stuki  m mode  r run  x stop  i fill input  s →structogram  N friendly  u links  b/B carbon  y copy  w save  S save C#  1/2/3 tool  q quit  ? help",
                     });
                     return;
                 }
@@ -1489,6 +1526,7 @@ impl App {
             'g' if self.tool == Tool::Spec => self.spec_reduction(),
             'b' if self.tool == Tool::Code => self.code_carbon(false),
             'B' if self.tool == Tool::Code => self.code_carbon(true),
+            'S' if self.tool == Tool::Code => self.save_code(),
             'w' => self.save(false),
             'W' => self.save(true),
             'o' => self.request(Pending::Open),
@@ -1731,17 +1769,15 @@ impl App {
                 Some(Err(())) => {}
                 Some(Ok(Chosen::Open(p))) => self.open_path(p),
                 Some(Ok(Chosen::Save(p))) => {
-                    if p.exists()
-                        && !matches!(k.code, KeyCode::Enter if false)
-                        && self.confirm_overwrite(&p)
-                    {
+                    if p.exists() && self.confirm_overwrite(&p) {
                         self.overlay = Overlay::Files(b);
                         return;
                     }
-                    if Kind::of(&p) == Kind::Stuki {
-                        self.save_stuki_to(p);
-                    } else {
-                        self.save_spec_to(p);
+                    // the dialog decides what is written; a typed `.st` still means structograms
+                    match (b.kind, Kind::of(&p)) {
+                        (Kind::Cs, _) => self.save_code_to(p),
+                        (_, Kind::Stuki) => self.save_stuki_to(p),
+                        _ => self.save_spec_to(p),
                     }
                 }
             },
@@ -1786,7 +1822,10 @@ impl App {
     /// Existing files are only overwritten when the name was typed out twice: the first
     /// Enter just warns. Returns true when the save should wait.
     fn confirm_overwrite(&mut self, p: &Path) -> bool {
-        if self.path.as_deref() == Some(p) || self.stuki.path.as_deref() == Some(p) {
+        if [&self.path, &self.stuki.path, &self.code.path]
+            .iter()
+            .any(|known| known.as_deref() == Some(p))
+        {
             return false;
         }
         let key = p.to_path_buf();

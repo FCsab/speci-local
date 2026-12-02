@@ -9,10 +9,13 @@ use crate::dotnet;
 use crate::editor::{Lang, code_editor, cursor_of};
 use crate::file::CodeCfg;
 use crate::ioplan::{self, IoLayout, Kind as IoKind, Level};
-use crate::platform;
-use crate::ui::{ACCENT, GREEN, I_CLOSE, I_OK, I_RUN, I_STUKI, I_WAND, I_WARN, RED};
+use crate::platform::{self, FileKind};
+use crate::ui::{
+    self, ACCENT, GREEN, I_CLOSE, I_DOWNLOAD, I_OK, I_RUN, I_STUKI, I_WAND, I_WARN, RED,
+};
 use eframe::egui::{self, Id, Margin, RichText};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Serialize, Deserialize, Default)]
@@ -132,6 +135,7 @@ impl App {
     pub(super) fn code_menu(&mut self, ui: &mut egui::Ui) {
         let mut convert = false;
         let mut to_stuki = false;
+        let mut save_cs = false;
         let mut functions_changed = false;
         ui.horizontal_wrapped(|ui| {
             self.vim_toggle(ui);
@@ -156,6 +160,18 @@ impl App {
                 .clicked()
             {
                 to_stuki = true;
+            }
+            if ui
+                .add_enabled(
+                    !self.code.text.trim().is_empty(),
+                    egui::Button::new(format!("{I_DOWNLOAD}  Save C#")),
+                )
+                .on_hover_text(
+                    "Save only the C# program, as a .cs file\n(the project's .sp file keeps the program too: Ctrl+S)",
+                )
+                .clicked()
+            {
+                save_cs = true;
             }
             ui.separator();
             ui.selectable_value(&mut self.code.source, Inputs::Test, "Test values")
@@ -235,6 +251,9 @@ impl App {
         if to_stuki {
             self.code_to_stuki();
         }
+        if save_cs {
+            self.code_save();
+        }
         if convert {
             if !self.code.text.is_empty() && self.code.text != self.code.generated {
                 self.code.confirm = true;
@@ -242,6 +261,35 @@ impl App {
                 self.code_convert();
             }
         }
+    }
+
+    /// The Save C# button: the program alone goes to a `.cs` file the person picks (on Android
+    /// into the app's folder, which has no file dialog).
+    pub(super) fn code_save(&mut self) {
+        if self.code.text.trim().is_empty() {
+            self.code.status = "There is no C# program to save".into();
+            return;
+        }
+        let name = ui::file_stem(&self.doc.title, "Program");
+        #[cfg(not(target_os = "android"))]
+        if let Some(path) = platform::pick_save(&name, FileKind::Cs) {
+            self.code_save_to(path);
+        }
+        #[cfg(target_os = "android")]
+        match platform::documents_dir() {
+            Some(dir) => self.code_save_to(dir.join(&name)),
+            None => self.code.status = "There is no folder to save the program in".into(),
+        }
+    }
+
+    /// Writes the C# program, and nothing else, to `path` (`.cs` is added when it has no
+    /// extension). The project is not touched: it stays as saved or unsaved as it was.
+    pub(super) fn code_save_to(&mut self, path: PathBuf) {
+        let path = FileKind::Cs.with_ext(path);
+        self.code.status = match platform::write_file(&path, self.code.text.as_bytes()) {
+            Ok(()) => format!("Saved the C# program to {}", path.display()),
+            Err(e) => format!("Could not save {}: {e}", path.display()),
+        };
     }
 
     /// The C# program's methods become structograms (the Stuki tab's ones are replaced; Ctrl+Z

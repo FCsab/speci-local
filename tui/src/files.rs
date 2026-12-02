@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub enum Kind {
     Spec,
     Stuki,
+    /// The C# program alone, as a source file.
+    Cs,
 }
 
 impl Kind {
@@ -15,16 +17,29 @@ impl Kind {
         match self {
             Self::Spec => "sp",
             Self::Stuki => "st",
+            Self::Cs => "cs",
         }
     }
     pub fn of(path: &Path) -> Self {
-        if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("st"))
-        {
+        let is = |kind: Self| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(kind.ext()))
+        };
+        if is(Self::Stuki) {
             Self::Stuki
+        } else if is(Self::Cs) {
+            Self::Cs
         } else {
             Self::Spec
+        }
+    }
+    /// Does the browser list a file with this extension? Projects and structograms are listed
+    /// together; the C# save dialog lists the `.cs` files.
+    fn lists(self, ext: &std::ffi::OsStr) -> bool {
+        let is = |kind: Self| ext.eq_ignore_ascii_case(kind.ext());
+        match self {
+            Self::Cs => is(Self::Cs),
+            Self::Spec | Self::Stuki => is(Self::Spec) || is(Self::Stuki),
         }
     }
     pub fn with_ext(self, mut p: PathBuf) -> PathBuf {
@@ -97,6 +112,10 @@ impl Browser {
 
     pub fn reload(&mut self) {
         let mut v: Vec<Entry> = vec![];
+        let filter = self
+            .filter
+            .as_ref()
+            .map_or_default(|f| f.text().to_lowercase());
         match std::fs::read_dir(&self.dir) {
             Ok(rd) => {
                 for e in rd.flatten() {
@@ -104,17 +123,11 @@ impl Browser {
                     if !self.hidden && name.starts_with('.') {
                         continue;
                     }
-                    let dir = e.path().is_dir();
-                    let want = dir
-                        || self.all
-                        || e.path().extension().is_some_and(|x| {
-                            x.eq_ignore_ascii_case("sp") || x.eq_ignore_ascii_case("st")
-                        });
-                    let f = self
-                        .filter
-                        .as_ref()
-                        .map_or_default(|f| f.text().to_lowercase());
-                    if want && name.to_lowercase().contains(&f) {
+                    let path = e.path();
+                    let dir = path.is_dir();
+                    let want =
+                        dir || self.all || path.extension().is_some_and(|x| self.kind.lists(x));
+                    if want && name.to_lowercase().contains(&filter) {
                         v.push(Entry { name, dir });
                     }
                 }

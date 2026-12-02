@@ -7,6 +7,7 @@ use speci_local::csharp::{self, Converted, Inputs};
 use speci_local::dotnet::{self, Msg, Run};
 use speci_local::file::CodeCfg;
 use speci_local::ioplan::IoLayout;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CodePane {
@@ -36,6 +37,8 @@ pub struct Code {
     generated: String,
     /// The program as it is in the saved file.
     saved: String,
+    /// Where the program was last saved as a `.cs` file of its own (`Space S`).
+    pub path: Option<PathBuf>,
     pub output: String,
     pub out_scroll: usize,
     pub out_len: usize,
@@ -74,6 +77,7 @@ impl Code {
             focus: CodePane::Editor,
             generated: String::new(),
             saved: String::new(),
+            path: None,
             output: String::new(),
             out_scroll: 0,
             out_len: 0,

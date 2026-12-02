@@ -3,6 +3,7 @@
 use crate::app::{App, LineKind, Overlay, Pane, Tool, View};
 use crate::ascii;
 use crate::code::CodePane;
+use crate::editor::Editor;
 use crate::input::Input;
 use crate::nslayout::{self, Focus, Tag, wrap};
 use crate::stuki::Menu;
@@ -75,6 +76,61 @@ fn pane_block(title: &str, right: &str, focused: bool, th: &Theme) -> Block<'sta
             ))
             .right_aligned(),
         )
+}
+
+/// A pane's name in the header of its tool: with all the panes in one (`single`) a strip
+/// that marks the shown one (`[1 Spec] 2 Data 3 Eval`), else the long name of the pane.
+fn pane_nav<P: PartialEq + Copy>(panes: &[(P, &str, &str)], active: P, single: bool) -> String {
+    if single {
+        panes
+            .iter()
+            .map(|&(p, short, _)| {
+                if p == active {
+                    format!("[{short}]")
+                } else {
+                    short.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        panes
+            .iter()
+            .find(|&&(p, ..)| p == active)
+            .map_or_default(|&(_, _, long)| long.to_string())
+    }
+}
+
+/// The header of an editor pane, the same in all three tools: the name, with `●` after it
+/// while there are unsaved changes, on the left; on the right what the pane depends on
+/// (`info`), then where the cursor is (`pos`). Empty parts are left out.
+fn editor_block(
+    name: &str,
+    dirty: bool,
+    info: &[String],
+    pos: &str,
+    focused: bool,
+    th: &Theme,
+) -> Block<'static> {
+    let name = if dirty {
+        format!("{name} ●")
+    } else {
+        name.to_string()
+    };
+    let right = info
+        .iter()
+        .map(String::as_str)
+        .chain([pos])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    pane_block(&name, &right, focused, th)
+}
+
+/// `line:column` of an editor's cursor.
+fn cursor_pos(ed: &Editor) -> String {
+    let (l, c) = ed.line_col();
+    format!("{l}:{c}")
 }
 
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
@@ -229,39 +285,24 @@ fn draw_spec_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let th = app.theme;
     let single = rects.iter().filter(|r| r.is_some()).count() == 1;
     let nav = |p: Pane| -> String {
-        if single {
-            let names = [
-                (Pane::Spec, "1 Spec"),
-                (Pane::Data, "2 Data"),
-                (Pane::Eval, "3 Eval"),
-            ];
-            names
-                .iter()
-                .map(|(q, n)| {
-                    if *q == p {
-                        format!("[{n}]")
-                    } else {
-                        n.to_string()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        } else {
-            match p {
-                Pane::Spec => "1 Specification".into(),
-                Pane::Data => "2 Test data".into(),
-                Pane::Eval => "3 Evaluation".into(),
-            }
-        }
+        pane_nav(
+            &[
+                (Pane::Spec, "1 Spec", "1 Specification"),
+                (Pane::Data, "2 Data", "2 Test data"),
+                (Pane::Eval, "3 Eval", "3 Evaluation"),
+            ],
+            p,
+            single,
+        )
     };
     let overlay_none = matches!(app.overlay, Overlay::None | Overlay::Line(..));
     if let Some(r) = rects[0] {
         let focused = app.focus == Pane::Spec;
-        let (l, c) = app.spec_ed.line_col();
-        let mark = if app.dirty() { " ●" } else { "" };
-        let blk = pane_block(
-            &format!("{}{}", nav(Pane::Spec), mark),
-            &format!("{l}:{c}"),
+        let blk = editor_block(
+            &nav(Pane::Spec),
+            app.dirty(),
+            &[],
+            &cursor_pos(&app.spec_ed),
             focused,
             &th,
         );
@@ -279,9 +320,14 @@ fn draw_spec_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     if let Some(r) = rects[1] {
         let focused = app.focus == Pane::Data;
         let i = app.current;
-        let n = app.doc.tests.len();
-        let (l, c) = app.data_eds[i].line_col();
-        let blk = pane_block(&nav(Pane::Data), &format!("{l}:{c}"), focused, &th);
+        let blk = editor_block(
+            &nav(Pane::Data),
+            false,
+            &[],
+            &cursor_pos(&app.data_eds[i]),
+            focused,
+            &th,
+        );
         let inner = blk.inner(r);
         f.render_widget(blk, r);
         if inner.height > 2 {
@@ -292,7 +338,6 @@ fn draw_spec_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
                 ..inner
             };
             f.render_widget(Paragraph::new(test_strip(app, inner.width as usize)), strip);
-            let _ = n;
             let (v, eds) = (&app.vim, &mut app.data_eds);
             eds[i].draw(f.buffer_mut(), ed_area, &th, v, focused);
             if focused
@@ -737,61 +782,44 @@ fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let console = app.code.source == Inputs::Console;
     let overlay_none = matches!(app.overlay, Overlay::None | Overlay::Line(..));
     let nav = |p: CodePane| -> String {
-        let all: Vec<(CodePane, &str, &str)> = [
+        let panes: Vec<_> = [
             (CodePane::Editor, "1 Code", "1 C# program"),
             (CodePane::Input, "2 Input", "2 Console input"),
             (CodePane::Output, "3 Output", "3 Output"),
         ]
         .into_iter()
-        .filter(|(q, ..)| console || *q != CodePane::Input)
+        .filter(|&(q, ..)| console || q != CodePane::Input)
         .collect();
-        if single {
-            all.iter()
-                .map(|(q, short, _)| {
-                    if *q == p {
-                        format!("[{short}]")
-                    } else {
-                        (*short).to_string()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        } else {
-            all.iter()
-                .find(|(q, ..)| *q == p)
-                .map_or_default(|(_, _, long)| (*long).to_string())
-        }
+        pane_nav(&panes, p, single)
     };
     let spec = app.doc.spec.clone();
     let test = app.doc.tests.get(app.current).cloned().unwrap_or_default();
 
     if let Some(r) = rects[0] {
         let focused = app.code.focus == CodePane::Editor;
-        let (l, c) = app.code.ed.line_col();
-        let mark = if app.code.dirty() { " ●" } else { "" };
-        let right = if single {
-            format!("{l}:{c}")
+        // narrow screens have no room for the settings
+        let info: Vec<String> = if single {
+            vec![]
         } else {
-            format!(
-                "{}{}{} · test {}/{} · {l}:{c}",
-                app.code.source.label(),
-                if app.code.functions {
-                    " · functions"
-                } else {
-                    ""
-                },
-                if app.code.layout.friendly {
-                    " · friendly"
-                } else {
-                    ""
-                },
+            let mut v = vec![app.code.source.label().to_string()];
+            if app.code.functions {
+                v.push("functions".into());
+            }
+            if app.code.layout.friendly {
+                v.push("friendly".into());
+            }
+            v.push(format!(
+                "test {}/{}",
                 app.current + 1,
                 app.doc.tests.len().max(1)
-            )
+            ));
+            v
         };
-        let blk = pane_block(
-            &format!("{}{mark}", nav(CodePane::Editor)),
-            &right,
+        let blk = editor_block(
+            &nav(CodePane::Editor),
+            app.code.dirty(),
+            &info,
+            &cursor_pos(&app.code.ed),
             focused,
             &th,
         );
@@ -809,8 +837,14 @@ fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     }
     if let Some(r) = rects[1] {
         let focused = app.code.focus == CodePane::Input;
-        let (l, c) = app.code.input.line_col();
-        let blk = pane_block(&nav(CodePane::Input), &format!("{l}:{c}"), focused, &th);
+        let blk = editor_block(
+            &nav(CodePane::Input),
+            false,
+            &[],
+            &cursor_pos(&app.code.input),
+            focused,
+            &th,
+        );
         let inner = blk.inner(r);
         f.render_widget(blk, r);
         app.code
@@ -915,9 +949,12 @@ fn draw_stuki_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
         (area, None)
     };
     let nd = app.stuki.program.diagrams.len();
-    let blk = pane_block(
+    // the canvas is the tool's only editor: the diagram stands where the cursor is elsewhere
+    let blk = editor_block(
         "Structogram",
-        &format!("{} of {nd}", app.stuki.current_diagram() + 1),
+        app.stuki.dirty(),
+        &[],
+        &format!("diagram {}/{}", app.stuki.current_diagram() + 1, nd.max(1)),
         true,
         &th,
     );
@@ -1185,9 +1222,7 @@ fn draw_status(f: &mut Frame<'_>, app: &App, area: Rect) {
         Tool::Spec => {
             let ok = app.results.iter().flatten().filter(|o| o.pass).count();
             let n = app.results.iter().flatten().count();
-            let t = format!("tests {ok}/{n} ✔  ");
-            let _ = &t;
-            t
+            format!("tests {ok}/{n} ✔  ")
         }
         Tool::Stuki => match &app.stuki.checks {
             Some(Ok(v)) => format!(

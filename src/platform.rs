@@ -43,6 +43,8 @@ pub enum FileKind {
     /// `.st` structograms in the web Stuki's format (read into a project)
     Stuki,
     Png,
+    /// `.cs` the C# program alone (written only)
+    Cs,
 }
 
 impl FileKind {
@@ -51,6 +53,7 @@ impl FileKind {
             FileKind::Spec => "sp",
             FileKind::Stuki => "st",
             FileKind::Png => "png",
+            FileKind::Cs => "cs",
         }
     }
 
@@ -63,6 +66,8 @@ impl FileKind {
             FileKind::Stuki
         } else if is(FileKind::Png) {
             FileKind::Png
+        } else if is(FileKind::Cs) {
+            FileKind::Cs
         } else {
             FileKind::Spec
         }
@@ -87,6 +92,7 @@ impl FileKind {
             FileKind::Spec => "Project (*.sp)",
             FileKind::Stuki => "Web Stuki structograms (*.st)",
             FileKind::Png => "PNG image (*.png)",
+            FileKind::Cs => "C# source (*.cs)",
         }
     }
 }
@@ -380,6 +386,11 @@ mod tests {
     fn file_kinds_and_extensions() {
         assert_eq!(FileKind::of(Path::new("a/b.ST")), FileKind::Stuki);
         assert_eq!(FileKind::of(Path::new("b.png")), FileKind::Png);
+        assert_eq!(FileKind::of(Path::new("Program.CS")), FileKind::Cs);
+        assert_eq!(
+            FileKind::Cs.with_ext(PathBuf::from("a/Program")),
+            PathBuf::from("a/Program.cs")
+        );
         assert_eq!(FileKind::of(Path::new("b.sp")), FileKind::Spec);
         assert_eq!(FileKind::of(Path::new("notes.txt")), FileKind::Spec);
         let ext = |k: FileKind, p: &str| k.with_ext(PathBuf::from(p));

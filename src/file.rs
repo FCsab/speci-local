@@ -336,6 +336,16 @@ pub fn from_clipboard(text: &str) -> Result<Project, String> {
     }
 }
 
+/// A task title as the stem of a file name: the characters no file system takes become `_`;
+/// an empty title is `fallback`.
+pub fn file_stem(name: &str, fallback: &str) -> String {
+    let name = name.trim();
+    let name = if name.is_empty() { fallback } else { name };
+    name.chars()
+        .map(|c| if "/\\:*?\"<>|\n".contains(c) { '_' } else { c })
+        .collect()
+}
+
 /// A project as the web editor keeps it: `{"specification": …, "tests": [{"data": …}, …]}`.
 /// A title exported from here comes back from its comment line.
 fn from_web_json(json: &str) -> Result<Doc, String> {
@@ -361,6 +371,16 @@ fn from_web_json(json: &str) -> Result<Doc, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_stems() {
+        assert_eq!(file_stem("  Páratlan számok ", "x"), "Páratlan számok");
+        assert_eq!(
+            file_stem("a/b\\c:d*e?f\"g<h>i|j\nk", "x"),
+            "a_b_c_d_e_f_g_h_i_j_k"
+        );
+        assert_eq!(file_stem("   ", "specification"), "specification");
+    }
 
     #[test]
     fn sp_files_keep_title_spec_and_tests() {
