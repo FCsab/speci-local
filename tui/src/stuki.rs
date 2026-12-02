@@ -205,17 +205,6 @@ impl Stuki {
         self.saved = self.program.content();
     }
 
-    pub fn file_name(&self) -> String {
-        self.path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map_or_else(|| "untitled.st".into(), |f| f.to_string_lossy().to_string())
-    }
-
-    pub fn to_file(&self) -> String {
-        format::to_st(&self.program)
-    }
-
     fn push_undo(&mut self) {
         self.undo.push(self.program.clone());
         if self.undo.len() > UNDO_LIMIT {
@@ -808,5 +797,9 @@ impl Stuki {
         self.order = l.order();
         self.view_h = h;
         self.last_rows = l.rects.iter().map(|(f, r)| (*f, r.y)).collect();
+    }
+
+    pub fn to_file(&self) -> String {
+        format::to_st(&self.program)
     }
 }

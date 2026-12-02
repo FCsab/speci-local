@@ -1258,6 +1258,15 @@ fn the_narrow_header_marks_the_shown_pane() {
     assert!(s.contains("[1 Code] 2 Input 3 Output"), "{s}");
 }
 
+#[test]
+fn stuki_header_shows_project_name_and_file_name() {
+    let mut a = fresh();
+    a.doc.title = "Páratlan számok".into();
+    a.tool = Tool::Stuki;
+    let s = render(&mut a, 150, 40);
+    assert!(s.contains("Páratlan számok  (untitled.sp)"), "{s}");
+}
+
 // ------------------------------------------------------------------ saving the C# program
 
 fn temp_dir(test: &str) -> std::path::PathBuf {

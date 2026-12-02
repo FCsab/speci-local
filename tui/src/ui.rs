@@ -195,20 +195,17 @@ fn draw_tabs(f: &mut Frame<'_>, app: &App, area: Rect) {
         ));
         spans.push(Span::raw(" "));
     }
-    let title = match app.tool {
-        Tool::Spec | Tool::Code => {
-            let file = app
-                .path
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map_or_else(|| "untitled.sp".into(), |n| n.to_string_lossy().to_string());
-            if app.doc.title.is_empty() {
-                file
-            } else {
-                format!("{}  ({file})", app.doc.title)
-            }
+    let title = {
+        let file = app
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or_else(|| "untitled.sp".into(), |n| n.to_string_lossy().to_string());
+        if app.doc.title.is_empty() {
+            file
+        } else {
+            format!("{}  ({file})", app.doc.title)
         }
-        Tool::Stuki => app.stuki.file_name(),
     };
     let right = {
         let mut r = vec![];
