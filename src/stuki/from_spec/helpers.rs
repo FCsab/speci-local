@@ -270,3 +270,24 @@ pub(super) fn equation(e: &Expr) -> Option<(&Expr, &Expr)> {
 pub(super) fn sets_at_top(n: &Node, name: &str) -> bool {
     matches!(&n.kind, Kind::Statement(t) if t.text.trim_start().starts_with(&format!("{name}:=")))
 }
+
+/// `∀i∈[lo..hi]:(body)` and `FORALL(i=lo..hi, body)`: the variable, the bounds and the body.
+pub(super) fn forall_form(e: &Expr) -> Option<(&str, &Expr, &Expr, &Expr)> {
+    match &*e.kind {
+        ExprKind::Quant {
+            all: true,
+            var,
+            lo,
+            hi,
+            body,
+        } => Some((var, lo, hi, body)),
+        ExprKind::Macro {
+            name,
+            var,
+            lo,
+            hi: Some(hi),
+            args,
+        } if canonical(name) == "FORALL" && args.len() == 1 => Some((var, lo, hi, &args[0])),
+        _ => None,
+    }
+}

@@ -59,6 +59,8 @@ struct Words {
     min_ind: &'static str,
     min_val: &'static str,
     items: &'static str,
+    /// the temporary of a swap
+    swap: &'static str,
 }
 
 const HU: Words = Words {
@@ -87,6 +89,7 @@ const HU: Words = Words {
     min_ind: "minind",
     min_val: "minért",
     items: "y",
+    swap: "seged",
 };
 
 const EN: Words = Words {
@@ -115,6 +118,7 @@ const EN: Words = Words {
     min_ind: "minind",
     min_val: "minval",
     items: "y",
+    swap: "tmp",
 };
 
 struct Gen<'a> {

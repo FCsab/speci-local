@@ -779,7 +779,14 @@ impl<'a> Gen<'a> {
                 elem: Box::new(Ty::Int),
                 zero: false,
             },
-            _ => return None,
+            _ => {
+                // a type alias of the specification (`Gomba=(faj:C x suj:N)`)
+                let name = w.trim();
+                if self.spec.aliases.contains_key(name) {
+                    return Some(self.ty_of(&Type::Named(name.to_string())));
+                }
+                return None;
+            }
         })
     }
 
@@ -1341,11 +1348,24 @@ impl<'a> Gen<'a> {
         let mut counts = vec![];
         Self::scan(ir, &mut assigned, &mut counts);
         let mut out: Vec<(String, Ty)> = vec![];
+        // `a, b:Egész, c:Logikai`: a type belongs to the names before it that have none
+        let mut items: Vec<(String, String)> = vec![];
+        let mut pending: Vec<usize> = vec![];
         for item in d.variables.text.split([',', ';', '\n']) {
             let (name, word) = match item.split_once(':') {
                 Some((n, w)) => (n.trim(), w.trim()),
                 None => (item.trim(), ""),
             };
+            items.push((name.to_string(), word.to_string()));
+            if word.is_empty() {
+                pending.push(items.len() - 1);
+            } else {
+                for k in pending.drain(..) {
+                    items[k].1 = word.to_string();
+                }
+            }
+        }
+        for (name, word) in items.iter().map(|(n, w)| (n.as_str(), w.as_str())) {
             if name.is_empty()
                 || self.vars.contains_key(name)
                 || skip.iter().any(|s| s == name)

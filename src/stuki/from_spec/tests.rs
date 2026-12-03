@@ -451,3 +451,52 @@ fn a_function_defined_by_cases_is_a_decision_that_sets_the_result() {
         "{out}"
     );
 }
+
+#[test]
+fn a_sorted_permutation_is_a_copy_and_an_insertion_sort() {
+    let out = outline_of(
+        "Be:\nn∈N,\nx∈Z[1..n]\nSa:\nr∈Z[1..n]\nKi:\nsz∈N\nFv:\ndb:Z[] x Z->N,\ndb(t,e)=DARAB(j=1..n, t[j]=e)\nEf:\n-\nUf:\n\
+         FORALL(i=1..n, db(r,x[i])=db(x,x[i])) és\nFORALL(i=1..n-1, r[i]<=r[i+1]) és\nsz=r[1]\n",
+    );
+    assert!(
+        out.contains(
+            "[while i=1..n]\n  r[i]:=x[i]\n[while i=2..n]\n  j2:=i-1\n  [while j2≥1 és nem (r[j2]<=r[j2+1])]\n    seged:=r[j2]\n    r[j2]:=r[j2+1]\n    r[j2+1]:=seged\n    j2:=j2-1\n"
+        ),
+        "{out}"
+    );
+    // the sorted array may be read afterwards
+    assert!(out.contains("sz:=r[1]"), "{out}");
+}
+
+#[test]
+fn an_array_without_a_matching_input_is_not_sorted() {
+    // `r` is only said to be in order: there is nothing to copy it from
+    let spec = parse(
+        "Be:\nn∈N\nSa:\nr∈Z[1..n]\nKi:\nsz∈N\nEf:\n-\nUf:\nFORALL(i=1..n-1, r[i]<=r[i+1]) és sz=n és r[1]=r[1]\n",
+    )
+    .unwrap_or_else(|e| panic!("{}", e[0].title));
+    let out = outline(&from_spec(&spec, "T").program);
+    assert!(!out.contains("seged"), "{out}");
+}
+
+#[test]
+fn fields_of_array_elements_are_set_in_a_loop() {
+    let out = outline_of(
+        "Be:\nn∈N,\nx∈N[1..n]\nKi:\no∈Par[1..2],\nPar=(a:N x b:N)\nEf:\n-\nUf:\n\
+         FORALL(k=1..2, o[k].a=k és o[k].b=k*2) és x[1]=x[1] és n=n\n",
+    );
+    assert!(
+        out.contains("[while k=1..2]\n  o[k].a:=k\n  o[k].b:=k*2\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn writes_to_one_array_keep_their_written_order() {
+    let out = outline_of(
+        "Be:\nn∈N,\nx∈N[1..n]\nKi:\ny∈N[1..n+1]\nEf:\nn>=1\nUf:\ny[1]=0 és ∀i∈[1..n]:(y[i+1]=y[i]+x[i])\n",
+    );
+    let first = out.find("y[1]:=0").unwrap_or(usize::MAX);
+    let then = out.find("y[i+1]:=y[i]+x[i]").unwrap_or(0);
+    assert!(first < then, "{out}");
+}
