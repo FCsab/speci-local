@@ -62,7 +62,7 @@ pub(super) fn indent_of(t: &[char], s: usize) -> Vec<char> {
 }
 
 /// Normal mode keeps the cursor on a character, not after the end of the line.
-pub(super) fn clamp_normal(t: &[char], p: usize) -> usize {
+pub fn clamp_normal(t: &[char], p: usize) -> usize {
     let p = p.min(t.len());
     if p > ls(t, p) && (p == t.len() || t[p] == '\n') {
         p - 1
@@ -273,7 +273,7 @@ pub(super) fn search(t: &[char], p: usize, word: &[char], fwd: bool, n: usize) -
                 .iter()
                 .rev()
                 .find(|&&h| h < q)
-                .unwrap_or(hits.last().unwrap())
+                .unwrap_or(&hits[hits.len() - 1])
         };
     }
     Some(q)

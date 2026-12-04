@@ -3,25 +3,20 @@
 
 use super::{App, Replace, Tab, Tool};
 use crate::editor::Completion;
-use crate::file::{Doc, Project, from_clipboard, from_project, from_sp, to_compact, to_project};
+use crate::file::{
+    Doc, Project, code_of, code_settings_of, from_clipboard, from_project, from_sp, renamed_path,
+    to_compact, to_project_with,
+};
 use crate::platform::{self, FileKind};
 use crate::stuki::{self, model::Program};
 use crate::ui;
 use eframe::egui;
 use std::path::{Path, PathBuf};
 
-fn blank() -> Doc {
-    Doc {
-        title: String::new(),
-        spec: "Be:\n\nKi:\n\nEf:\n-\n\nUf:\n".into(),
-        tests: vec![String::new()],
-    }
-}
-
 impl App {
     /// Unsaved changes anywhere in the project: specification, test cases or structograms.
     pub(super) fn dirty(&self) -> bool {
-        self.doc != self.saved || self.stuki.dirty()
+        self.doc != self.saved || self.stuki.dirty() || self.code.dirty()
     }
 
     pub(super) fn file_new(&mut self) {
@@ -59,8 +54,9 @@ impl App {
     pub(super) fn run(&mut self, action: Replace) {
         match action {
             Replace::New => {
-                self.reset_doc(blank(), None);
+                self.reset_doc(Doc::blank(), None);
                 self.stuki.reset(Program::default(), true);
+                self.reset_code(None, None);
                 self.tab = Tab::Spec;
                 self.stuki.status = "New project".into();
                 self.status = "New project".into();
@@ -80,6 +76,7 @@ impl App {
                 self.reset_doc(project.doc, None);
                 self.saved = Doc::default(); // imported, not saved anywhere yet
                 self.stuki.reset(project.stuki.unwrap_or_default(), false);
+                self.reset_code(project.code, project.code_settings);
                 self.tab = Tab::Spec;
                 self.status = "Project read from the clipboard (not saved to a file yet)".into();
                 self.stuki.status = self.status.clone();
@@ -121,7 +118,16 @@ impl App {
             Ok(p) => (p, None),
             Err(e) => {
                 let doc = from_sp(&text);
-                (Project { doc, stuki: None }, Some(e))
+                let (code, code_settings) = (code_of(&text), code_settings_of(&text));
+                (
+                    Project {
+                        doc,
+                        stuki: None,
+                        code,
+                        code_settings,
+                    },
+                    Some(e),
+                )
             }
         };
         let mut doc = project.doc;
@@ -135,6 +141,7 @@ impl App {
         // structograms that can't be read are not on screen: saving would leave them out
         self.stuki
             .reset(project.stuki.unwrap_or_default(), problem.is_none());
+        self.reset_code(project.code, project.code_settings);
         self.status = match problem {
             Some(e) => format!("Opened {}, but {e}", path.display()),
             None => format!("Opened {}", path.display()),
@@ -145,7 +152,7 @@ impl App {
     pub(super) fn save(&mut self, as_new: bool) {
         if let (Some(p), false) = (&self.path, as_new) {
             let old = p.clone();
-            let Some(new) = self.renamed(&old) else {
+            let Some(new) = renamed_path(&self.saved, &self.doc, &old) else {
                 return self.save_to(old);
             };
             self.save_to(new.clone());
@@ -170,26 +177,21 @@ impl App {
 
     /// The file's new path when the task was renamed since the last save and the file was
     /// named after it. Another file's name is never taken.
-    fn renamed(&self, path: &Path) -> Option<PathBuf> {
-        let named = |title: &str| ui::file_stem(title, "specification");
-        let (was, now) = (named(&self.saved.title), named(&self.doc.title));
-        if was == now || path.file_stem()? != was.as_str() {
-            return None;
-        }
-        let ext = path.extension()?.to_string_lossy();
-        let new = path.with_file_name(format!("{now}.{ext}"));
-        (!new.exists()).then_some(new)
-    }
-
     /// Write the whole project (specification, test cases and structograms) into one `.sp` file.
     pub(super) fn save_to(&mut self, path: PathBuf) {
         let path = FileKind::Spec.with_ext(path);
-        let text = to_project(&self.doc, &self.stuki.program);
+        let text = to_project_with(
+            &self.doc,
+            &self.stuki.program,
+            &self.code.text,
+            self.code.cfg_json().as_deref(),
+        );
         match platform::write_file(&path, text.as_bytes()) {
             Ok(()) => {
                 self.status = format!("Saved {}", path.display());
                 self.saved = self.doc.clone();
                 self.stuki.mark_saved();
+                self.code.mark_saved();
                 self.path = Some(path);
             }
             Err(e) => self.status = format!("Could not save {}: {e}", path.display()),
@@ -210,26 +212,37 @@ impl App {
     /// Opens the current tab's project in the ELTE web editor.
     pub(super) fn open_in_web_editor(&mut self, ctx: &egui::Context) {
         ctx.open_url(egui::OpenUrl::new_tab(self.web_link()));
-        let msg = "Opened the project in the web editor".to_string();
+        let msg = match self.tool {
+            Tool::Code => "Opened the program in Carbon",
+            _ => "Opened the project in the web editor",
+        }
+        .to_string();
         match self.tool {
             Tool::Spec => self.status = msg,
             Tool::Stuki => self.stuki.status = msg,
+            Tool::Code => self.code.status = msg,
         }
     }
 
     /// Copies a link that opens the current tab's project in the ELTE web editor.
     pub(super) fn copy_web_link(&mut self, ctx: &egui::Context) {
         ctx.copy_text(self.web_link());
-        let msg = "Copied a link that opens the project in the web editor".to_string();
+        let msg = match self.tool {
+            Tool::Code => "Copied a Carbon link that shows the program as an image",
+            _ => "Copied a link that opens the project in the web editor",
+        }
+        .to_string();
         match self.tool {
             Tool::Spec => self.status = msg,
             Tool::Stuki => self.stuki.status = msg,
+            Tool::Code => self.code.status = msg,
         }
     }
 
     fn web_link(&self) -> String {
         match self.tool {
             Tool::Spec => crate::file::to_web_link(&self.doc),
+            Tool::Code => crate::csharp::carbon_link(&self.code.text),
             Tool::Stuki => stuki::format::to_web_link(&self.stuki.program),
         }
     }
@@ -284,7 +297,7 @@ impl App {
         match from_clipboard(text) {
             Ok(project) => {
                 self.tool = Tool::Spec;
-                self.request(Replace::Import(project));
+                self.request(Replace::Import(Box::new(project)));
             }
             Err(_) if self.tool == Tool::Stuki => {
                 self.stuki.status = "The clipboard doesn't contain a project: expected text starting with STUKI1: (or SPECI1:), a .st file's contents, or a Stuki link with data=.".into();

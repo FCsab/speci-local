@@ -85,13 +85,7 @@ pub fn unsaved_dialog(ctx: &egui::Context, id: &str, what: &str) -> Option<Unsav
     choice
 }
 
-pub fn file_stem(name: &str, fallback: &str) -> String {
-    let name = name.trim();
-    let name = if name.is_empty() { fallback } else { name };
-    name.chars()
-        .map(|c| if "/\\:*?\"<>|\n".contains(c) { '_' } else { c })
-        .collect()
-}
+pub use crate::file::file_stem;
 
 pub fn unsaved_dot(ui: &mut egui::Ui) {
     ui.label(RichText::new("●").color(ui.visuals().weak_text_color()))
@@ -143,16 +137,6 @@ pub fn status_bar(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn file_stems() {
-        assert_eq!(file_stem("  Páratlan számok ", "x"), "Páratlan számok");
-        assert_eq!(
-            file_stem("a/b\\c:d*e?f\"g<h>i|j\nk", "x"),
-            "a_b_c_d_e_f_g_h_i_j_k"
-        );
-        assert_eq!(file_stem("   ", "specification"), "specification");
-    }
 
     /// The app has no fonts but its own three: every character the code shows must be in them.
     #[test]

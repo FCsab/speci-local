@@ -13,7 +13,7 @@
 use super::model::{Case, Diagram, Kind, Node, Program, fresh_id};
 use super::rich::Rich;
 use crate::eval::result_names;
-use crate::parser::{BinOp, Expr, ExprKind, Role, Spec, Type, macro_alias, vars_in};
+use crate::parser::{BinOp, Expr, ExprKind, Role, Spec, Type, conjuncts, macro_alias, vars_in};
 use std::collections::HashSet;
 
 mod helpers;
@@ -59,6 +59,8 @@ struct Words {
     min_ind: &'static str,
     min_val: &'static str,
     items: &'static str,
+    /// the temporary of a swap
+    swap: &'static str,
 }
 
 const HU: Words = Words {
@@ -87,6 +89,7 @@ const HU: Words = Words {
     min_ind: "minind",
     min_val: "minért",
     items: "y",
+    swap: "seged",
 };
 
 const EN: Words = Words {
@@ -115,6 +118,7 @@ const EN: Words = Words {
     min_ind: "minind",
     min_val: "minval",
     items: "y",
+    swap: "tmp",
 };
 
 struct Gen<'a> {
@@ -128,6 +132,9 @@ struct Gen<'a> {
     assigned: HashSet<String>,
     /// Arrays given their value element by element (`y[1]=…`, `∀i∈[2..n]:(y[i]=…)`).
     elems: HashSet<String>,
+    /// Inside the consequent of an implication: `x=…` gives `x` a (new) value even when an
+    /// earlier part of the postcondition already did (`… és nem van -> ind=-1`).
+    reassign: std::cell::Cell<bool>,
     active: Vec<String>,
     renames: Vec<(String, String)>,
 }
@@ -139,6 +146,7 @@ pub fn from_spec(spec: &Spec, title: &str) -> Generated {
         taken: HashSet::new(),
         locals: vec![],
         assigned: HashSet::new(),
+        reassign: std::cell::Cell::new(false),
         elems: HashSet::new(),
         active: vec![],
         renames: vec![],
@@ -188,6 +196,10 @@ pub fn from_spec(spec: &Spec, title: &str) -> Generated {
         let d = g.function(name, f);
         program.diagrams.push(d);
     }
+    // decisions that follow each other on one condition are one decision
+    for d in &mut program.diagrams {
+        super::merge::merge_ifs(&mut d.body);
+    }
     Generated { program, unset }
 }
 
@@ -233,7 +245,7 @@ impl Gen<'_> {
                 }
             })
             .find(|n| !self.taken.contains(n) && !self.locals.iter().any(|(l, _)| l == n))
-            .unwrap()
+            .unwrap_or_else(|| base.to_string())
     }
 
     /// Declare a local variable of the current structogram (once; never inputs or outputs).
@@ -243,14 +255,22 @@ impl Gen<'_> {
         }
     }
 
+    /// What a variable of this type holds before anything is assigned (`None`: there is no such
+    /// value to write, like an array's).
+    fn default_value(&self, ty: &str) -> Option<&'static str> {
+        if ty == self.w.boolean {
+            Some(self.w.no)
+        } else if ty == self.w.int || ty == self.w.real {
+            Some("0")
+        } else {
+            None
+        }
+    }
+
     fn finish_locals(&mut self, d: &mut Diagram) {
         let locals = std::mem::take(&mut self.locals);
         d.show_variables = !locals.is_empty();
-        let text = locals
-            .iter()
-            .map(|(n, t)| format!("{n}:{t}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let text = crate::stuki::model::group_variables(&locals, ":").join(", ");
         d.variables = Rich::plain(&text);
     }
 
@@ -401,45 +421,56 @@ impl Gen<'_> {
                 t
             }
             _ if let Some((m, k)) = projection(e) => self.computed_slots(m, out)[k].clone(),
-            _ => {
-                // compute the outermost patterns first, then use their variables
-                let mut parts = vec![];
-                let mut pending = vec![e];
-                let mut lifts = vec![];
-                while let Some(x) = pending.pop() {
-                    if lifted(x) {
-                        lifts.push(x);
-                    } else {
-                        let mut c = x.children();
-                        c.reverse();
-                        pending.extend(c);
-                    }
-                }
-                lifts.sort_by_key(|x| x.start);
-                // the same pattern written twice (`{KERES(…).2, ha KERES(…).1; …}`) is computed once
-                let mut done: Vec<(String, Vec<String>)> = vec![];
-                for x in lifts {
-                    let (whole, k) = match projection(x) {
-                        Some((m, k)) => (m, Some(k)),
-                        None => (x, None),
-                    };
-                    let key = self.text(whole);
-                    let slots = match done.iter().find(|(t, _)| *t == key) {
-                        Some((_, slots)) => slots.clone(),
-                        None => {
-                            let slots = match k {
-                                Some(_) => self.computed_slots(whole, out),
-                                None => vec![self.value(whole, out)],
-                            };
-                            done.push((key, slots.clone()));
-                            slots
-                        }
-                    };
-                    parts.push((x.start, x.end, slots[k.unwrap_or(0)].clone()));
-                }
-                self.bare(e, self.render(e, &self.renames, parts))
+            _ => self.value_cached(e, out, &mut vec![]),
+        }
+    }
+
+    /// Like `value`, but the patterns already computed (in `done`, by their text) are reused,
+    /// and the ones computed now are added.
+    pub(super) fn value_cached(
+        &mut self,
+        e: &Expr,
+        out: &mut Vec<Node>,
+        done: &mut Vec<(String, Vec<String>)>,
+    ) -> String {
+        if !contains_lift(e) {
+            return self.text(e);
+        }
+        // compute the outermost patterns first, then use their variables
+        let mut parts = vec![];
+        let mut pending = vec![e];
+        let mut lifts = vec![];
+        while let Some(x) = pending.pop() {
+            if lifted(x) {
+                lifts.push(x);
+            } else {
+                let mut c = x.children();
+                c.reverse();
+                pending.extend(c);
             }
         }
+        lifts.sort_by_key(|x| x.start);
+        // the same pattern written twice (`{KERES(…).2, ha KERES(…).1; …}`) is computed once
+        for x in lifts {
+            let (whole, k) = match projection(x) {
+                Some((m, k)) => (m, Some(k)),
+                None => (x, None),
+            };
+            let key = self.text(whole);
+            let slots = match done.iter().find(|(t, _)| *t == key) {
+                Some((_, slots)) => slots.clone(),
+                None => {
+                    let slots = match k {
+                        Some(_) => self.computed_slots(whole, out),
+                        None => vec![self.value(whole, out)],
+                    };
+                    done.push((key, slots.clone()));
+                    slots
+                }
+            };
+            parts.push((x.start, x.end, slots[k.unwrap_or(0)].clone()));
+        }
+        self.bare(e, self.render(e, &self.renames, parts))
     }
 
     /// The variables that hold every part of a tuple-valued pattern, after its steps.
@@ -502,10 +533,32 @@ impl Gen<'_> {
                 args,
             } if !single_valued(m) => {
                 // tuple results: every slot gets a variable, the function returns all of them
+                let types = self.slots(m, args);
                 let ts = self.fresh_slots(m, args);
                 let targets: Vec<_> = ts.iter().cloned().map(Some).collect();
                 self.pattern(m, var, lo, hi.as_ref(), args, &targets, &mut body);
+                // a result the steps leave unset on some path (the index of a search that finds
+                // nothing) is returned all the same: it starts at its default value
+                let defaults: Vec<Node> = ts
+                    .iter()
+                    .zip(&types)
+                    .filter(|(t, _)| !body.iter().any(|n| sets_at_top(n, t)))
+                    .filter_map(|(t, (_, ty))| {
+                        self.default_value(ty).map(|v| stmt(format!("{t}:={v}")))
+                    })
+                    .collect();
+                body.splice(0..0, defaults);
                 format!("({})", ts.join(", "))
+            }
+            // cases: a decision that sets the returned variable in each branch
+            ExprKind::Cases(..) => {
+                let ret = self.fresh("ret");
+                if let [ty] = f.cod.as_slice() {
+                    let ty = self.type_text(ty);
+                    self.local(&ret, &ty);
+                }
+                self.assign_value(&ret, &f.body, &mut body);
+                ret
             }
             _ => self.value(&f.body, &mut body),
         };

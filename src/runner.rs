@@ -3,7 +3,7 @@
 use crate::data;
 use crate::diag::Diagnostic;
 use crate::eval::{Env, Eval, Trace, Value};
-use crate::parser::{BinOp, Decl, Expr, ExprKind, Role, Spec, Type, vars_in};
+use crate::parser::{Decl, Expr, ExprKind, Role, Spec, Type, conjuncts, vars_in};
 use std::fmt::Write;
 use std::sync::atomic::AtomicBool;
 
@@ -23,17 +23,6 @@ impl Outcome {
             diags: vec![d],
             values: vec![],
         }
-    }
-}
-
-fn conjuncts(e: &Expr) -> Vec<&Expr> {
-    match &*e.kind {
-        ExprKind::Bin(BinOp::And, a, b) => {
-            let mut v = conjuncts(a);
-            v.extend(conjuncts(b));
-            v
-        }
-        _ => vec![e],
     }
 }
 

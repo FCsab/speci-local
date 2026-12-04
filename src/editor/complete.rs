@@ -1,7 +1,8 @@
 //! Auto-completion: what can be typed at the cursor.
 
 use super::Lang;
-use super::highlight::{HEADERS, KEYWORDS, take_while};
+use crate::edit::{self, Class};
+use crate::highlight::{HEADERS, KEYWORDS, take_while};
 use crate::parser::{MACROS, macro_alias};
 use eframe::egui::Id;
 
@@ -83,7 +84,7 @@ pub fn scan_symbols(src: &str) -> Vec<Item> {
             let skip = if after_t.starts_with('∈') {
                 '∈'.len_utf8()
             } else {
-                after_t.find(' ').unwrap() + 1
+                "in ".len()
             };
             let ty_pos = src.len() - after_t.len() + skip;
             add(item(w, w, &format!("∈ {}", tail(ty_pos)), Kind::Var));
@@ -224,6 +225,30 @@ fn data_items(symbols: &[Item], line_start: bool) -> Vec<Item> {
     v
 }
 
+/// C#: keywords, types, library calls and statement snippets, then the words already typed.
+fn csharp_items(text: &str, prefix: &str) -> Vec<Item> {
+    let mut v: Vec<Item> = edit::csharp_entries()
+        .into_iter()
+        .map(|e| {
+            let kind = match e.class {
+                Class::Keyword => Kind::Keyword,
+                Class::Type => Kind::Type,
+                Class::Func => Kind::Func,
+                Class::Snippet => Kind::Macro,
+            };
+            item(e.label, e.insert, e.detail, kind)
+        })
+        .collect();
+    let lower = prefix.to_lowercase();
+    for w in edit::buffer_words(text, 3) {
+        // a word still being typed would suggest itself
+        if w.to_lowercase().starts_with(&lower) && !v.iter().any(|i| i.label == w) {
+            v.push(item(&w, &w, "", Kind::Var));
+        }
+    }
+    v
+}
+
 const MAX_ITEMS: usize = 12;
 
 #[derive(Default)]
@@ -250,43 +275,71 @@ impl Completion {
         symbols: &[Item],
     ) {
         let before: Vec<char> = text.chars().take(cursor).collect();
-        let plen = before
-            .iter()
-            .rev()
-            .take_while(|c| c.is_alphanumeric() || **c == '_')
-            .count();
-        let start = before.len() - plen;
-        let (before, prefix) = before.split_at(start);
-        let after_digit = before.last().is_some_and(|c| c.is_ascii_digit());
-        let suggest = changed && plen > 0 && !after_digit && !in_comment_or_string(before, lang);
-        if !suggest {
-            if (plen == 0 || start != self.start) && self.owner == Some(id) {
+        let ident = |c: &char| c.is_alphanumeric() || *c == '_';
+        let plen = before.iter().rev().take_while(|c| ident(c)).count();
+        // C#: `Console.Wr` completes as a whole, then just `Wr`
+        let dlen = if lang == Lang::Csharp {
+            before
+                .iter()
+                .rev()
+                .take_while(|c| ident(c) || **c == '.')
+                .count()
+        } else {
+            plen
+        };
+        let min = if lang == Lang::Csharp { 2 } else { 1 };
+        let in_text = !in_comment_or_string(&before[..before.len() - plen], lang);
+        let after_digit = before
+            .len()
+            .checked_sub(plen + 1)
+            .is_some_and(|i| before[i].is_ascii_digit());
+        if !(changed && dlen.max(plen) >= min && plen > 0 && !after_digit && in_text) {
+            if (plen == 0 || before.len() - plen != self.start) && self.owner == Some(id) {
                 self.items.clear();
             }
             return;
         }
-        let prefix: String = prefix.iter().collect();
-        let line_start = before
-            .iter()
-            .rev()
-            .take_while(|c| **c != '\n')
-            .all(|c| c.is_whitespace());
-        let after_elem = before.iter().rev().find(|c| !c.is_whitespace()) == Some(&'∈');
-        let cands = match lang {
-            Lang::Spec => spec_items(symbols, line_start, after_elem),
-            Lang::Data => data_items(symbols, line_start),
+        let mut found = None;
+        for len in [dlen, plen] {
+            if len < min {
+                continue;
+            }
+            let start = before.len() - len;
+            let (head, prefix) = before.split_at(start);
+            let prefix: String = prefix.iter().collect();
+            let line_start = head
+                .iter()
+                .rev()
+                .take_while(|c| **c != '\n')
+                .all(|c| c.is_whitespace());
+            let after_elem = head.iter().rev().find(|c| !c.is_whitespace()) == Some(&'∈');
+            let cands = match lang {
+                Lang::Spec => spec_items(symbols, line_start, after_elem),
+                Lang::Data => data_items(symbols, line_start),
+                Lang::Csharp => csharp_items(text, &prefix),
+            };
+            let lower = prefix.to_lowercase();
+            let mut items: Vec<Item> = cands
+                .into_iter()
+                .filter(|c| {
+                    c.label.to_lowercase().starts_with(&lower)
+                        && !(c.label == prefix && c.insert == prefix)
+                })
+                .collect();
+            // exact-case matches first, keep the rest in their natural order
+            items.sort_by_key(|c| !c.label.starts_with(&prefix));
+            items.truncate(MAX_ITEMS);
+            if !items.is_empty() || len == plen {
+                found = Some((items, start));
+                break;
+            }
+        }
+        let Some((items, start)) = found else {
+            if self.owner == Some(id) {
+                self.items.clear();
+            }
+            return;
         };
-        let lower = prefix.to_lowercase();
-        let mut items: Vec<Item> = cands
-            .into_iter()
-            .filter(|c| {
-                c.label.to_lowercase().starts_with(&lower)
-                    && !(c.label == prefix && c.insert == prefix)
-            })
-            .collect();
-        // exact-case matches first, keep the rest in their natural order
-        items.sort_by_key(|c| !c.label.starts_with(&prefix));
-        items.truncate(MAX_ITEMS);
         *self = Completion {
             owner: Some(id),
             items,
@@ -303,6 +356,7 @@ fn in_comment_or_string(before: &[char], lang: Lang) -> bool {
     let quotes = line.matches('"').count() % 2 == 1;
     match lang {
         Lang::Data => quotes || line.contains('#'),
+        Lang::Csharp => quotes || line.contains("//"),
         Lang::Spec => {
             let open_block = text
                 .rfind("/*")

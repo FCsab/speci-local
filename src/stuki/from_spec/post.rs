@@ -11,7 +11,7 @@ impl Gen<'_> {
                     .spec
                     .decl(n)
                     .is_some_and(|d| d.role != Role::In && d.init.is_none())
-                    && !self.assigned.contains(n) =>
+                    && (!self.assigned.contains(n) || self.reassign.get()) =>
             {
                 Some(n.clone())
             }
@@ -40,9 +40,15 @@ impl Gen<'_> {
     /// `y[…]`: an element of an output array that has no value yet, or is given one element by
     /// element.
     pub(super) fn element(&self, e: &Expr) -> Option<String> {
-        let ExprKind::Index(base, _) = &*e.kind else {
-            return None;
+        // `y[i]`, `y[i].field`, `y[i][j]`: the output at the root of the chain
+        let mut base = match &*e.kind {
+            ExprKind::Index(base, _) => base,
+            ExprKind::Field(inner, _) => return self.element(inner),
+            _ => return None,
         };
+        while let ExprKind::Index(x, _) = &*base.kind {
+            base = x;
+        }
         match &*base.kind {
             ExprKind::Var(n)
                 if self
@@ -61,11 +67,18 @@ impl Gen<'_> {
     pub(super) fn sets_and_reads(&self, c: &Expr) -> (Vec<String>, Vec<String>) {
         if let ExprKind::Bin(BinOp::Imp, a, b) = &*c.kind {
             let (mut sets, mut reads) = (vec![], vec![]);
-            for p in conjuncts(a).into_iter().chain(conjuncts(b)) {
+            for p in conjuncts(a) {
                 let (s, r) = self.sets_and_reads(p);
                 sets.extend(s);
                 reads.extend(r);
             }
+            let outer = self.reassign.replace(true);
+            for p in conjuncts(b) {
+                let (s, r) = self.sets_and_reads(p);
+                sets.extend(s);
+                reads.extend(r);
+            }
+            self.reassign.set(outer);
             reads.retain(|r| !sets.contains(r));
             return (sets, reads);
         }
@@ -86,10 +99,7 @@ impl Gen<'_> {
                 }
             }
         }
-        if let ExprKind::Quant {
-            all: true, body, ..
-        } = &*c.kind
-        {
+        if let Some((_, _, _, body)) = forall_form(c) {
             let sets = self.sets_of(body);
             if !sets.is_empty() {
                 let reads = outputs(c)
@@ -106,6 +116,8 @@ impl Gen<'_> {
     pub(super) fn block(&mut self, parts: &[&Expr]) -> Vec<Node> {
         let mut done = vec![false; parts.len()];
         let mut out = vec![];
+        // `R` is a permutation of an input and sorted: a copy and a sort
+        self.sorts(parts, &mut done, &mut out);
         // the parts that set outputs, each once the outputs it reads have their values
         loop {
             let ready = (0..parts.len()).find(|&k| {
@@ -115,6 +127,15 @@ impl Gen<'_> {
                     && reads
                         .iter()
                         .all(|r| self.assigned.contains(r) || sets.contains(r))
+                    // what is written into the same output comes in the order written
+                    && !(0..k).any(|j| {
+                        !done[j]
+                            && self
+                                .sets_and_reads(parts[j])
+                                .0
+                                .iter()
+                                .any(|s| sets.contains(s))
+                    })
             });
             let Some(k) = ready else { break };
             self.part(k, parts, &mut done, &mut out);
@@ -187,18 +208,7 @@ impl Gen<'_> {
 
     /// `c` and `nem c` (either way round).
     pub(super) fn opposite(&self, a: &Expr, b: &Expr) -> bool {
-        match (&*a.kind, &*b.kind) {
-            (ExprKind::Not(x), _) if self.text(x) == self.text(b) => true,
-            (_, ExprKind::Not(y)) if self.text(a) == self.text(y) => true,
-            (ExprKind::Cmp(v, p), ExprKind::Cmp(u, q)) if v.len() == 2 && u.len() == 2 => {
-                let same = |x: &Expr, y: &Expr| self.text(x) == self.text(y);
-                let straight = same(&v[0], &u[0]) && same(&v[1], &u[1]);
-                let swapped = same(&v[0], &u[1]) && same(&v[1], &u[0]);
-                straight && negated(p[0]) == Some(q[0])
-                    || swapped && mirrored(p[0]).and_then(negated) == Some(q[0])
-            }
-            _ => false,
-        }
+        crate::stuki::merge::opposite_by(a, b, |x, y| self.text(x) == self.text(y))
     }
 
     pub(super) fn multiway(&mut self, arms: &[(&Expr, &Expr)], out: &mut Vec<Node>) {
@@ -251,6 +261,9 @@ impl Gen<'_> {
         // each branch may set the same outputs, the else branch also what runs first
         // (`nem van -> m=0` after the FELTMAX above)
         let before = self.assigned.clone();
+        // the branches may give a value again to what the condition's own steps just computed
+        // (`(van,ind)=KERES(…) és nem van -> ind=-1`)
+        let outer = self.reassign.replace(true);
         for p in first {
             self.step(p, out);
         }
@@ -263,6 +276,7 @@ impl Gen<'_> {
         for p in otherwise.map(conjuncts).unwrap_or_default() {
             self.step(p, &mut no);
         }
+        self.reassign.set(outer);
         self.assigned.extend(set_in_yes);
         if conds.is_empty() {
             out.extend(yes);
@@ -295,8 +309,8 @@ impl Gen<'_> {
                     return;
                 }
                 if let Some(n) = self.element(t) {
-                    let v = self.value(v, out);
-                    out.push(stmt(format!("{}:={v}", self.text(t))));
+                    let target = self.text(t);
+                    self.assign_value(&target, v, out);
                     self.assigned.insert(n.clone());
                     self.elems.insert(n);
                     return;
@@ -304,17 +318,11 @@ impl Gen<'_> {
             }
         }
         // `∀i∈[a..b]:(…)` that sets outputs: a counting loop of the steps of its body
-        if let ExprKind::Quant {
-            all: true,
-            var,
-            lo,
-            hi,
-            body,
-        } = &*c.kind
+        if let Some((var, lo, hi, body)) = forall_form(c)
             && !self.sets_of(body).is_empty()
         {
             self.local(var, self.w.int);
-            self.active.push(var.clone());
+            self.active.push(var.to_string());
             let steps = self.block(&conjuncts(body));
             self.active.pop();
             out.push(while_loop(
@@ -357,7 +365,202 @@ impl Gen<'_> {
             let args = std::slice::from_ref(body);
             return self.pattern(name, var, lo, Some(hi), args, ts, out);
         }
-        let v = self.value(v, out);
-        out.push(stmt(format!("{}:={v}", self.text(t))));
+        let target = self.text(t);
+        self.assign_value(&target, v, out);
+    }
+
+    /// `target:=v`. Cases (`{a, ha c; b, ha d; e egyébként}`) become decisions that assign in
+    /// each branch: an `if`/`else` for one condition with an `egyébként`, otherwise a multi-way
+    /// decision (the first case that holds is taken, like in the cases themselves).
+    pub(super) fn assign_value(&mut self, target: &str, v: &Expr, out: &mut Vec<Node>) {
+        let ExprKind::Cases(arms, otherwise) = &*v.kind else {
+            let v = self.value(v, out);
+            out.push(stmt(format!("{target}:={v}")));
+            return;
+        };
+        // what the conditions compute is done before the decision, and every branch may use it;
+        // what only a value needs is computed in its own branch
+        let mut done = vec![];
+        let mut branches = vec![];
+        for (value, cond) in arms {
+            let cond = conjuncts(cond)
+                .into_iter()
+                .map(|c| {
+                    if !contains_lift(c) {
+                        return self.conj_part(c);
+                    }
+                    let t = self.value_cached(c, out, &mut done);
+                    match &*c.kind {
+                        ExprKind::Bin(BinOp::Or | BinOp::Imp, ..) => format!("({t})"),
+                        _ => t,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(&format!(" {} ", self.w.and));
+            branches.push((Some(cond), value));
+        }
+        if let Some(rest) = otherwise {
+            branches.push((None, rest));
+        }
+        let mut branches: Vec<_> = branches
+            .into_iter()
+            .map(|(cond, value)| {
+                let mut body = vec![];
+                let value = self.value_cached(value, &mut body, &mut done.clone());
+                body.push(stmt(format!("{target}:={value}")));
+                (cond, body)
+            })
+            .collect();
+        if let [(Some(cond), yes), (None, no)] = branches.as_mut_slice() {
+            out.push(node(Kind::If {
+                cond: Rich::plain(cond),
+                yes: seq(std::mem::take(yes)),
+                no: seq(std::mem::take(no)),
+            }));
+            return;
+        }
+        let cases = branches
+            .into_iter()
+            .map(|(cond, body)| Case {
+                id: fresh_id(),
+                cond: cond.map(|c| Rich::plain(&c)),
+                body: seq(body),
+            })
+            .collect();
+        out.push(node(Kind::Switch { cases }));
+    }
+}
+
+impl Gen<'_> {
+    /// An output (or auxiliary) array nothing has given a value yet.
+    fn free_array(&self, n: &str) -> bool {
+        self.spec.decl(n).is_some_and(|d| {
+            d.role != Role::In
+                && d.init.is_none()
+                && !self.assigned.contains(n)
+                && matches!(self.spec.resolve(&d.ty), Some(Type::Array { .. }))
+        })
+    }
+
+    /// `∀i∈[lo..hi]:(f(R,x[i])=f(X,x[i]))`: `R` has the same elements as the input array `X`
+    /// (every element occurs as often in both). Gives `(R, X, the loop's parts)`.
+    fn permutation<'e>(
+        &self,
+        c: &'e Expr,
+    ) -> Option<(String, String, &'e Expr, &'e Expr, &'e str)> {
+        let (var, lo, hi, body) = forall_form(c)?;
+        let (l, r) = equation(body)?;
+        for (a, b) in [(l, r), (r, l)] {
+            for name in vars_in(a) {
+                if !self.free_array(&name) || vars_in(b).contains(&name) {
+                    continue;
+                }
+                for x in vars_in(b) {
+                    let input = self
+                        .spec
+                        .decl(&x)
+                        .is_some_and(|d| d.role == Role::In && d.init.is_none());
+                    if input && self.subst(a, &name, &x) == self.text(b) {
+                        let same_type = match (self.spec.decl(&name), self.spec.decl(&x)) {
+                            (Some(p), Some(q)) => self.type_text(&p.ty) == self.type_text(&q.ty),
+                            _ => false,
+                        };
+                        if same_type {
+                            return Some((name, x, lo, hi, var));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// `∀i∈[lo..hi]:(before(R[i], R[i+1]))`: the array `R` is in order.
+    fn ordered<'e>(&self, c: &'e Expr, array: &str) -> Option<(&'e str, &'e Expr)> {
+        let (var, _, _, body) = forall_form(c)?;
+        // the body must look at R[var] and R[var+1] and at nothing else of R
+        let src = &self.spec.src;
+        let text = src.get(body.start..body.end)?;
+        let squeezed: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+        let here = format!("{array}[{var}]");
+        let next = format!("{array}[{var}+1]");
+        let rest = squeezed.replace(&next, "").replace(&here, "");
+        (squeezed.contains(&here) && squeezed.contains(&next) && !rest.contains(array))
+            .then_some((var, body))
+    }
+
+    /// The parts that say "`R` is a permutation of `X`" and "`R` is in order": steps that copy `X`
+    /// into `R` and put `R` in order (insertion sort).
+    pub(super) fn sorts(&mut self, parts: &[&Expr], done: &mut [bool], out: &mut Vec<Node>) {
+        for p in 0..parts.len() {
+            if done[p] {
+                continue;
+            }
+            let Some((arr, src, lo_e, hi_e, var)) = self.permutation(parts[p]) else {
+                continue;
+            };
+            let Some(o) = (0..parts.len())
+                .find(|&o| !done[o] && o != p && self.ordered(parts[o], &arr).is_some())
+            else {
+                continue;
+            };
+            let Some((ovar, before)) = self.ordered(parts[o], &arr) else {
+                continue;
+            };
+            let (Some(Type::Array { elem, .. }), lo, hi) = (
+                self.spec.decl(&arr).and_then(|d| self.spec.resolve(&d.ty)),
+                self.text(lo_e),
+                self.text(hi_e),
+            ) else {
+                continue;
+            };
+            let elem_text = self.type_text(elem);
+            let int = self.w.int;
+            let (i, j) = (var.to_string(), self.fresh("j"));
+            let tmp = self.fresh(self.w.swap);
+            self.local(&i, int);
+            self.local(&j, int);
+            self.local(&tmp, &elem_text);
+            // R:=X
+            out.push(while_loop(
+                format!("{i}={lo}..{hi}"),
+                vec![stmt(format!("{arr}[{i}]:={src}[{i}]"))],
+            ));
+            // insertion sort: `R[i-1]`, `R[i]` out of order → move `R[i]` forward until it fits
+            let first = format!("{lo}+1");
+            let first = if let Ok(n) = lo.trim().parse::<i64>() {
+                (n + 1).to_string()
+            } else {
+                first
+            };
+            let cond = self.subst(before, ovar, &j);
+            let below = format!("{j}≥{lo}");
+            let not = self.w.not;
+            let and = self.w.and;
+            let inner = vec![
+                stmt(format!("{tmp}:={arr}[{j}]")),
+                stmt(format!("{arr}[{j}]:={arr}[{j}+1]")),
+                stmt(format!("{arr}[{j}+1]:={tmp}")),
+                stmt(format!("{j}:={j}-1")),
+            ];
+            out.push(while_loop(
+                format!("{i}={first}..{hi}"),
+                vec![
+                    stmt(format!("{j}:={i}-1")),
+                    while_loop(
+                        if atomic(before) {
+                            format!("{below} {and} {not} {cond}")
+                        } else {
+                            format!("{below} {and} {not} ({cond})")
+                        },
+                        inner,
+                    ),
+                ],
+            ));
+            done[p] = true;
+            done[o] = true;
+            self.assigned.insert(arr.clone());
+            self.elems.insert(arr);
+        }
     }
 }

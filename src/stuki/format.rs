@@ -59,12 +59,13 @@ pub fn to_json(p: &Program) -> Value {
                     json!({"type": "switch", "cases": cases})
                 }
             };
-            let o = v.as_object_mut().unwrap();
-            o.insert("id".into(), id.clone().into());
-            o.insert("parentId".into(), parent.into());
-            o.insert("hidden".into(), false.into());
-            if let Some(bg) = &n.bg {
-                o.insert("backgroundColor".into(), bg.clone().into());
+            if let Some(o) = v.as_object_mut() {
+                o.insert("id".into(), id.clone().into());
+                o.insert("parentId".into(), parent.into());
+                o.insert("hidden".into(), false.into());
+                if let Some(bg) = &n.bg {
+                    o.insert("backgroundColor".into(), bg.clone().into());
+                }
             }
             self.nodes.insert(id.clone(), v);
             id
@@ -88,10 +89,8 @@ pub fn to_json(p: &Program) -> Value {
                 "showVariables": d.show_variables,
                 "showReturnText": d.show_return,
             });
-            if let Some(bg) = &d.bg {
-                v.as_object_mut()
-                    .unwrap()
-                    .insert("backgroundColor".into(), bg.clone().into());
+            if let (Some(bg), Some(o)) = (&d.bg, v.as_object_mut()) {
+                o.insert("backgroundColor".into(), bg.clone().into());
             }
             v
         })

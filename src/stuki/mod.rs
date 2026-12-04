@@ -8,32 +8,55 @@
 //! line, and pictures are copied or exported as PNG. `.st` files (the web app's format) can be
 //! read into a project.
 
-mod canvas;
-mod checks;
-mod colors;
-mod export;
-mod files;
 pub mod format;
+pub mod from_csharp;
 pub mod from_spec;
-pub mod layout;
-mod menu;
+pub mod merge;
 pub mod model;
-pub mod png;
+#[cfg(test)]
+pub(crate) mod outline;
 pub mod rich;
 pub mod run;
+
+// everything below draws with egui: the terminal UI (`tui/`) builds without it
+#[cfg(feature = "gui")]
+mod canvas;
+#[cfg(feature = "gui")]
+mod checks;
+#[cfg(feature = "gui")]
+mod colors;
+#[cfg(feature = "gui")]
+mod export;
+#[cfg(feature = "gui")]
+mod files;
+#[cfg(feature = "gui")]
+pub mod layout;
+#[cfg(feature = "gui")]
+mod menu;
+#[cfg(feature = "gui")]
+pub mod png;
+#[cfg(feature = "gui")]
 pub mod settings;
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 mod tests;
 
+#[cfg(feature = "gui")]
 use eframe::egui::{self, Color32, Frame, Id, Margin, Rect};
+#[cfg(feature = "gui")]
 use layout::Del;
+#[cfg(feature = "gui")]
 use model::{Diagram, Node, Place, Program, Tag, TextKey};
+#[cfg(feature = "gui")]
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "gui")]
 use settings::{Look, Settings};
 
+#[cfg(feature = "gui")]
 const GREEN: Color32 = Color32::from_rgb(0, 128, 0);
+#[cfg(feature = "gui")]
 const UNDO_LIMIT: usize = 200;
 
+#[cfg(feature = "gui")]
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Drag {
     /// A new element from the Elements menu.
@@ -42,6 +65,7 @@ enum Drag {
     Node(u64),
 }
 
+#[cfg(feature = "gui")]
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
     At(u64, Place, Rect),
@@ -49,6 +73,7 @@ enum Target {
     Nothing,
 }
 
+#[cfg(feature = "gui")]
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pal {
     Text,
@@ -57,6 +82,7 @@ enum Pal {
     Diagram,
 }
 
+#[cfg(feature = "gui")]
 #[derive(Clone, Copy)]
 enum Part {
     Header,
@@ -64,6 +90,7 @@ enum Part {
     Return,
 }
 
+#[cfg(feature = "gui")]
 enum Action {
     Del(Del),
     AddCase(u64, bool),
@@ -74,10 +101,12 @@ enum Action {
     CopyImage(u64),
 }
 
+#[cfg(feature = "gui")]
 fn text_id(key: TextKey) -> Id {
     Id::unique(("stuki-text", key))
 }
 
+#[cfg(feature = "gui")]
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stuki {
@@ -121,22 +150,12 @@ pub struct Stuki {
     #[cfg(test)]
     #[serde(skip)]
     pub(crate) seen: (Vec<(u64, Rect)>, Vec<Rect>),
-    /// The Konami code was typed: the app builds the structograms from its specification.
+    /// "From spec" was clicked: the app builds the structograms from its specification.
     #[serde(skip)]
     pub wants_spec: bool,
-    /// The last keys pressed, to spot the Konami code.
-    #[serde(skip)]
-    keys: Vec<egui::Key>,
 }
 
-/// ↑↑↓↓←→←→BA: builds the structograms from the specification.
-const KONAMI: [egui::Key; 10] = {
-    use egui::Key::*;
-    [
-        ArrowUp, ArrowUp, ArrowDown, ArrowDown, ArrowLeft, ArrowRight, ArrowLeft, ArrowRight, B, A,
-    ]
-};
-
+#[cfg(feature = "gui")]
 impl Default for Stuki {
     fn default() -> Self {
         let program = Program::default();
@@ -162,11 +181,11 @@ impl Default for Stuki {
             #[cfg(test)]
             seen: Default::default(),
             wants_spec: false,
-            keys: vec![],
         }
     }
 }
 
+#[cfg(feature = "gui")]
 impl Stuki {
     pub fn dirty(&self) -> bool {
         !self.program.content_is(&self.saved)
@@ -244,30 +263,6 @@ impl Stuki {
         }
         if ctx.text_edit_focused() {
             return; // the text field has its own undo
-        }
-        let pressed: Vec<egui::Key> = ctx.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => Some(*key),
-                    _ => None,
-                })
-                .collect()
-        });
-        for k in pressed {
-            if self.keys.len() == KONAMI.len() {
-                self.keys.remove(0);
-            }
-            self.keys.push(k);
-            if self.keys == KONAMI {
-                self.wants_spec = true;
-                self.keys.clear();
-            }
         }
         // Ctrl+C (arrives as a copy event) outside the texts: the picture
         if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {

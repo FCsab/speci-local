@@ -23,6 +23,7 @@ Windowson, Linuxon, macOS-en és Androidon fut, egyetlen Rust kódbázisból ([e
 - [Újdonságok (v1.0)](#újdonságok-v10)
 - [Specifikációk](#specifikációk)
 - [Stuki (struktogramok)](#stuki-struktogramok)
+- [C# (Code fül)](#c-code-fül)
 - [Fájlok és megosztás](#fájlok-és-megosztás)
 - [Billentyűparancsok](#billentyűparancsok)
 - [Telefonok és Android](#telefonok-és-android)
@@ -129,7 +130,7 @@ A speci-local ugyanazokat a specifikációkat fogadja el és utasítja el, mint 
 | Logika | ∀/∃ és szavas alakjaik (`forall`/`minden`, `exists`/`létezik`, `in`/`eleme`), `true`/`igaz`, `false`/`hamis`, `->`, esetszétválasztás `{a, ha c; b egyébként}` |
 | Aritmetika | `\|`, `∤`, `<>`, `mod`/`%`, `div`, `n!`, `abs`, `sqrt`, `round`/`kerekít`, `length`/`hossz`, `from`/`tól`, `to`/`ig` |
 | Tesztadatok | YAML; egy tömb vagy rekord több sorba is írható, és a tesztesetszerkesztőben az Enter úgy húz be, mint egy JSON-szerkesztő |
-| Tételek | `SUM`, `COUNT`, `MAX`, `MIN`, `EXISTS`, `FORALL`, `SELECT`, `SEARCH`, `COPY`, `MIS`, `CONDMAX`, `CONDMIN` és a többi nevük (`SZUMMA`, `MEGSZÁMOL`, `ELDÖNT`, `MIND`, `KERES`, `KIVÁLASZT`, `MÁSOL`/`MAP`, `KIVÁLOGAT`/`FILTER`, `MAXHA`, `MINHA`, …) |
+| Tételek | `SUM`, `COUNT`, `MAX`, `MIN`, `EXISTS`, `FORALL`, `SELECT`, `SEARCH`, `COPY`, `MIS`, `CONDMAX`, `CONDMIN` és a többi nevük (`SZUMMA`, `MEGSZÁMOL`, `ELDÖNT`, `MIND`, `KERES`, `KIVÁLASZT`, `MÁSOL`/`MAP`, `KIVÁLOGAT`/`FILTER`, `MAXHA`, `MINHA`, …). A `SZUMMA` általános alakja is használható: `SZUMMA(i=1..n, f(i), kezd, művelet)`, ahol a művelet `+`, `*`, `és`, `vagy` vagy egy kétparaméteres függvény neve |
 
 Azt is elutasítja, amit az online szerkesztő elutasít: `→`, `∧`/`∨`, `ABS`, `element`, `SELECT(i≥…)`, több függvény egy blokkban, kimenetek az előfeltételben, az utófeltételből hiányzó deklarált változók, és az olyan tesztesetek, amelyekből kimarad egy érték, vagy amelyek újra megadnak egy konstanst.
 
@@ -148,6 +149,10 @@ Azt is elutasítja, amit az online szerkesztő elutasít: `→`, `∧`/`∨`, `A
 - A tételek és a kvantorok sablonként szúródnak be, például a `SUM`-ból `SUM(i=1..n, |)` lesz. A ↑↓ választ, a Tab vagy az Enter beszúr, az Esc bezár.
 - Különleges karakterek: a szimbólumgombok, az **Alt+1 … Alt+6** (macOS-en **⌥1 … ⌥6**) az ∈ ∀ ∃ ≠ ≤ ≥ jelekhez, vagy írd be, hogy `forall`, `exists`, `leq`, és a kiegészítés szimbólummá alakítja. A kézzel beírt `<=`, `>=` és `!=` átalakul ≤ ≥ ≠ jellé.
 - Világos, sötét vagy a rendszert követő téma, és állítható betűméret.
+
+- Szerkesztési segédletek mindhárom szerkesztőben (Vim-billentyűkkel és anélkül): több kijelölt sorra a **Tab** mindet beljebb húzza, a **Shift+Tab** kijjebb (máshol a Tab a következő behúzási szintre ugrik); **Ctrl+/** megjegyzésbe teszi a sorokat (`//`, a tesztesetekben `#`); **Alt+↑/↓** mozgatja, **Alt+Shift+↑/↓** másolja a sorokat; **Alt+Shift+F** újra behúzza a kijelölést vagy az egész szöveget; az Enter megtartja a behúzást, `{`, `(` vagy `[` után egy szinttel beljebb kezd; a zárójelek és idézőjelek maguktól záródnak (a záró jel beírása átlép rajta, a Backspace az üres párt törli, kijelölés fölé zárójelet írva körbeveszi).
+- Vim: az `=` mozgással formáz (`==`, `=ip`, `gg=G`, Visual `=`) a zárójelek szerint (C#: 4, specifikáció és tesztesetek: 2 szóköz), a `>` / `<` a nyelv egységével húz be (Visual módban a szám ismétli), a **Ctrl-A / Ctrl-X** a kurzor alatti számot növeli/csökkenti, az `o` nyitó zárójel után beljebb kezd.
+- A C# szerkesztő kiegészíti a kulcsszavakat, típusokat, a `Console` / `Math` / `int.Parse` hívásokat, az utasítás-sablonokat (`for`, `foreach`, `while`, `if`, `Main` …) és a szövegben már szereplő szavakat.
 
 ## Stuki (struktogramok)
 
@@ -189,6 +194,21 @@ A futás üzenettel megáll, ha egy szöveg nem olvasható lépésként, egy vá
 - A képek mindig világosak (fehér háttér, fekete vonalak), sötét módban is. Ha a beállításokban kikapcsolod a *Light pictures* opciót, azt kapod, ami a képernyőn látszik.
 - **Színek**: szövegszín és szöveghátter a szöveg kijelölt részére (vagy az egészére), elemháttér és struktogramháttér, a projekttel együtt mentett, szerkeszthető palettákról. A **Colorize** fajtájuk szerint színezi az elemeket.
 - A csúszkák gomb alatt van a betűtípus és a webalkalmazás haladó beállításai: vízszintes / függőleges távolságok (összekapcsolva vagy külön), illesztés, blokkmagasság, térköz, keretvastagság és jobb oldali margó. Nagyítani a csúszkával, Ctrl+görgővel vagy csippentéssel lehet.
+
+## C# (Code fül)
+
+A harmadik, **C# Code** fül egyetlen C# szerkesztő. Szintaxiskiemelése, behúzása (Tab: négy szóköz, Enter: megtartja a behúzást, `{` után eggyel beljebb) és ugyanaz a **Vim** kapcsolója van, mint a specifikációnak.
+
+- **From spec + stuki**: a specifikációból és a struktogramokból megírja a C# programot, a SKILL.md 7. fejezetének szabályai szerint (egy struktogramelem egy utasítás, a tömbök a specifikáció indexeit tartják: `int[] t = new int[n + 1];`, a 0. elem kihasználatlan). Ha a Stuki fül még üres, a *From spec* által építendő struktogramokat használja. Függvényes specifikációnál a változók `static` mezők. Ami nem fordítható le, azt `// TODO:` megjegyzés jelzi, és a figyelmeztetés ikonra mutatva kilistázza a szerkesztő. Ha a kódot módosítottad, a gomb megkérdezi, felülírja-e.
+- **Test values / Console**: *Test values* esetén a kiválasztott teszteset bemenő értékei a programba vannak írva, és a program kiírja az eredményeket (`db = 3`). *Console* esetén a program a konzolról olvas (egy skalár soronként, egy tömb soronként), és csak az értékeket írja ki. A kapcsoló átírja a programot, ha nem módosítottad; a *Fill from test case* a teszteset bemenetét a megfelelő formában a bemeneti mezőbe írja. A bemeneti mező alatt az **Expected output** a kiválasztott teszteset várt kimenetét mutatja, pontosan úgy, ahogy a program kiírja; futtatás után mellette ott a *matches* / *differs* jelzés, így nem kell visszaváltani a specifikációra az ellenőrzéshez.
+- **Lines** (a bal oldali keskeny panel, *Console* módban): minden bemenethez és kimenethez külön kiválasztható, hol vannak a sortörések. Egy tömb lehet **egy sorban** (`1 2 3`) vagy **soronként egy érték** (`1` ↵ `2` ↵ `3`); egy táblázat egy sorban, **soronként egy sor**ral (alapérték) vagy soronként egy értékkel; egy rekord és a rekordok tömbje egy sorban, **rekordonként egy sor**ral vagy **mezőnként egy sor**ral. A *same line as …* jelölőnégyzettel egy változó az előtte lévő sorában folytatódik (`n m` egy sorban, vagy `n` és utána a tömb); ez akkor kínált, ha az előző fix szélességű (szám vagy rekord), és a változó befér egy sorba. A program és a bemeneti mező (és az *Expected output*) együtt követi a választást, ha a programot nem módosítottad; ha módosítottad, a státuszsor jelzi, hogy a *From spec + stuki* gombbal írhatod újra. A *Reset* az alapértelmezett elrendezést állítja vissza. Telefonon a panel nincs, a *Test values* módban pedig nincs mit elrendezni.
+- **Rekordok**: a rekordok (`Hallgato=(nev:S x jegy:N)`) `struct`-tá fordulnak (egy típus egyszer, akárhányszor használod), a rekordok tömbje és táblázata is olvasható és kiírható. Az olyan mező, amely nem egyszerű érték (tömb vagy másik rekord), nem olvasható be és nem íródik ki: erről a figyelmeztetés ikon szól.
+- **Run** (Ctrl+Enter): a `PATH`-on lévő `dotnet`-tel lefordítja és lefuttatja a programot (Linuxon, Windowson, macOS-en), a háttérben, **Stop** gombbal megállítható. A fordítási hibák a Output panelben jelennek meg, a hibás sorok pirosan kiemelve. A cél keretrendszert a telepített SDK határozza meg. Telefonon a futtatás nem érhető el.
+- A generált program alapból **nem kezel kivételt és nem ellenőriz bemenetet**; ha ilyet szeretnél, add hozzá kézzel.
+- **Mentés**: a C# program a projekt `.sp` fájljába is bekerül, a Stuki blokk alá egy `/*--- code ---` megjegyzésblokkba (a fájl így is érvényes specifikáció marad). Megnyitáskor visszaolvassa; ami fájlból jött, azt a *From spec + stuki* soha nem írja felül megkérdezés nélkül. A C# saját `*/` jele a blokkban `*\/`-ként van elmentve, és visszaolvasáskor eredetire áll vissza.
+- **Save C#**: a Code fül gombja csak a C# programot menti egy `.cs` fájlba; a projekt `.sp` fájlja érintetlen marad (abban a program amúgy is benne van). A terminálos változatban: `Space S` vagy `:savecs [fájl]`.
+- **Carbon**: a beállítások menüben (⚙) a Code fülön az *Open in Carbon* és a *Copy Carbon link* a programot a carbon.now.sh-ra viszi, hogy képet készíthess belőle.
+- A generált kód a változót az első értékadásával együtt deklarálja (`int i = 1;`), a mezőket kezdőérték nélkül (a tömböket a `Main` hozza létre), csak a `string` mezőnek van `= ""`.
 
 ## Fájlok és megosztás
 
@@ -233,6 +253,9 @@ Egy `.st` fájl megnyitása (vagy az ablakra húzása) a struktogramjait beolvas
 - A Stuki fülön a **Copy as text**, a Ctrl+Shift+C vagy a Shift+kattintás a másolás gombra csak a struktogramokat másolja, egy `STUKI1:…` sorként.
 - A beállítások menü **Open in web editor** pontja az aktuális fül projektjét megnyitja az ELTE webes szerkesztőjében; a **Copy web editor link** a linket másolja. A webes szerkesztőnek nincs címe, ezért a specifikáció címe az első megjegyzéssorba kerül.
 - A beillesztés (Ctrl+Shift+V) mindkét sort beolvassa, és a megfelelő fülön nyitja meg: a `SPECI1:` sor az egész projektet lecseréli, a `STUKI1:` sor csak a struktogramokat (ezt a Ctrl+Z visszavonja). Elfogad sima specifikációszöveget, `.st` fájl szövegét és a webalkalmazások megosztási linkjeit is (`…/specifikacio/v1/?data=…`, `…/stuki/v1/?data=…`).
+- A beállítások menü **Convert links…** pontja egy kis átalakítót nyit mindenhez, ami szövegként utazik: egy `SPECI1:` / `STUKI1:` sor (vagy specifikációszöveg, vagy `.st` fájl szövege) webes szerkesztő linkké alakul, a link sorrá, a link kibontható a specifikáció szövegére vagy a struktogram JSON-jára, a Code fül C# programja pedig Stuki linkké vagy `STUKI1:` sorrá. Illeszd be a mezőbe (vagy *Use the Code tab*), majd *Copy result*, *Open link* vagy *Import as project*. A tördelt sorok is jók.
+- A Code fülön a **To Stuki** a program metódusait olyan struktogrammá alakítja, amelyet a **Run tests** le tud futtatni a specifikáció tesztesetein, úgy írva, ahogy a **From spec**: az utasítások `x:=kif`, a feltételek specifikációs kifejezések (`=`, `≤`, `és`, `mod`, egész osztásra `div`, `abs(x)`, `length(a)`), az a `for (int i = lo; i <= hi; i++)`, amelynek törzse nem változtatja `i`-t és a határokat, számláló ciklus (`i=lo..hi`), a metódus függvény (`Nev(a:Egész):Egész`, a záró `return` a lábléc), az utasításként hívott `void` segédmetódus (`Input(out n, out a);`) pedig a hívó törzsébe kerül. A be- és a kimenet egy-egy utasítás: elöl `Be: n, x`, a végén `Ki: s` (angol specifikációnál `In:` / `Out:`), akárhogy is olvassa és írja ki a program (`ReadLine`, `Split`, `int.Parse`, elemenkénti ciklusok, szövegekkel körített `WriteLine`); ha a projektben van specifikáció, a nevek az övéi, és a változói nem kerülnek a változódobozba. A programot átirányított be- és kimenettel futóként olvassa: a `Console.IsInputRedirected`, `IsOutputRedirected` és `IsErrorRedirected` értéke `true`, az ág, amely nem futna le, kimarad, és ami csak konzolon működik (`ReadKey`, `Clear`, `Console.Error`, színek, `Thread.Sleep`, …), az figyelmen kívül marad. Amit a futtató nem tud futtatni (`break`, közbeni `return`, `foreach`, nem függvényhívás), az utasítássorként marad, és az állapotsor megnevezi. Az ottani Ctrl+Z visszavonja. Tankönyvi algoritmusokra hangolt olvasó, nem C# fordító: a `try` / `using` / `lock` a törzsére egyszerűsödik, a lambdákat, a LINQ-t és a helyi függvényeket nem támogatja.
+- **Friendly** (a *Functions* mellett a Code fülön, konzol módban): a program kap egy változatot a billentyűzet előtt ülő embernek is, amelyet futáskor választ, ha a bemenet / kimenet nincs átirányítva (`Console.IsInputRedirected` / `IsOutputRedirected`). Az átirányított bemenethez és kimenethez való változat az, ami az opció nélkül is van, és amit a Run tesztel. A barátságos bemenet soronként kér (`add meg: 'n' és 'k': `), szól, ha rossz az értékek száma, és addig kérdez újra, amíg jók; a határok a specifikációból jönnek (az `N` és `[a..b]` típusok, és az `Ef:` azon tagjai, amelyek egy bemenetről vagy előtte beírt bemenetekről szólnak, a tömb elemeire mondott `∀` minden elemre). Ami túl bonyolult az ellenőrzéshez, azt nem ellenőrzi, és a jegyzetek ezt írják. A barátságos kimenet megmondja, mi az egyes érték. Csak újrapróbálós ciklusok vannak benne: nincs `break`, `continue` vagy `return`.
 - Ha a rendszer vágólapja nem olvasható, megnyílik egy mező, ahová Ctrl+V-vel be lehet illeszteni.
 
 ## Billentyűparancsok
@@ -244,7 +267,7 @@ macOS-en a Ctrl helyett ⌘, az Alt helyett ⌥ használandó.
 | Ctrl+N / Ctrl+O | Új projekt / projekt megnyitása |
 | Ctrl+S / Ctrl+Shift+S | Mentés / mentés másként |
 | Ctrl+Shift+C / Ctrl+Shift+V | Az egész projekt másolása / beillesztése egy sorként |
-| Ctrl+Enter | A specifikáció kiértékelése |
+| Ctrl+Enter | A specifikáció kiértékelése (Code fülön: a program futtatása) |
 | Alt+1 … Alt+6 | ∈ ∀ ∃ ≠ ≤ ≥ beszúrása |
 | ← / → | Stepper: előző / következő lépés |
 | Ctrl+Z / Ctrl+Y | Stuki: visszavonás / újra |
@@ -354,10 +377,14 @@ A `cargo apk build -p speci-local-android --release` aláírókulcsot igényel: 
 ```sh
 cargo test                                   # egység-, felület- és integrációs tesztek
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-A CI minden pushnál lefuttatja mindhármat, megépíti az asztali alkalmazást Windowsra, Linuxra és macOS-re, és készít egy debug APK-t.
+A `--workspace` a terminálos alkalmazást (`tui/`) és az Android crate-et is ellenőrzi, amit az egyszerű parancsok kihagynak. A csomagok közös lintjei a `Cargo.toml` `[workspace.lints]` részében vannak; a `tui/` ezen felül szigorúbb saját blokkot használ.
+
+A `tests/dotnet.rs` és a `tests/dotnet_layouts.rs` tesztjei valódi C# programokat fordítanak és futtatnak, ezért kell hozzájuk a .NET SDK (`dotnet` a PATH-on), és együtt egy percig tartanak. SDK nélkül kihagyják magukat; a `SPECI_REQUIRE_DOTNET=1` beállítással a hiányzó SDK hibának számít. Csak ezeket a `cargo test --test dotnet --test dotnet_layouts`.
+
+A CI minden pushnál lefuttatja ezeket, megépíti az asztali alkalmazást Windowsra, Linuxra és macOS-re, és készít egy debug APK-t.
 
 | Útvonal | Tartalma |
 | --- | --- |
@@ -369,14 +396,16 @@ A CI minden pushnál lefuttatja mindhármat, megépíti az asztali alkalmazást 
 | `src/app/` | az ablak: eszköztár, panelek, eredmények, Stepper, párbeszédablakok, háttérben futó kiértékelés |
 | `src/stuki/` | a struktogramszerkesztő: modell, elrendezés, vászon, színek, PNG és a webes Stuki JSON-ja (`.st` fájlok és a `.sp` fájlok `stuki` blokkja) |
 | `src/stuki/run/` | struktogramok futtatása teszteseteken: fordító és gép |
+| `src/csharp.rs`, `src/ioplan.rs`, `src/dotnet.rs` | a C# program írása a specifikációból; a konzolos bemenet és kimenet sortörés-elrendezése; a program fordítása és futtatása a `dotnet`-tel |
 | `src/platform.rs` | ami az asztali rendszerek és az Android között eltér |
 | `android/` | az androidos burok crate |
-| `tests/` | esettanulmányok, határesetek, korlátok, és egy fuzzer, amely érvényes dokumentumokat ront el |
+| `tests/` | esettanulmányok, határesetek, korlátok, egy fuzzer, amely érvényes dokumentumokat ront el, és a .NET SDK-t igénylő tesztek |
 
 Hogyan ellenőrzik egymást a részek:
 
 - A `tests/cases.rs` az ELTE kézikönyvének esettanulmányait tartalmazza.
 - A `tests/fuzz.rs` érvényes dokumentumokat ront el több ezer apró módon. A parsernek, a kiértékelőnek és a struktogramfuttatónak mindegyikre ítélettel vagy üzenettel kell válaszolnia, soha nem pánikkal.
+- A `tests/dotnet.rs` és a `tests/dotnet_layouts.rs` a generált C# programokat fordítja és futtatja a `dotnet`-tel (az utóbbi minden sortörés-elrendezést kipróbál: a program az `ioplan` által megírt bemenetet olvassa, és a várt kimenetet írja). A külső eszközre támaszkodó tesztek a `tests/` mappába kerülnek, nem az egységtesztek mellé.
 - A felülettesztek (`src/app/tests.rs`) a valódi ablakot vezérlik az [egui_kittest](https://crates.io/crates/egui_kittest) segítségével.
 
 A `SKILL.md` a specifikációs nyelv kézikönyve úgy, ahogy az online szerkesztő meghatározza; AI-asszisztensek skilljeként is használható.

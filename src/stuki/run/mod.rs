@@ -82,7 +82,7 @@ struct Routine {
 
 type Stop = (String, Option<u64>);
 
-fn header(name: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn header(name: &str) -> Option<(String, Vec<String>)> {
     let name = name.trim();
     let open = name.find('(')?;
     let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
@@ -184,7 +184,8 @@ impl Runner {
                 src: c.src,
                 ..spec.clone()
             },
-            main: main_routine.expect("the main structogram"),
+            main: main_routine
+                .ok_or_else(|| Verdict::failed("There is no structogram to run", None))?,
             routines,
         })
     }
@@ -276,5 +277,25 @@ pub fn run_tests(
     match Runner::new(program, spec) {
         Ok(r) => tests.iter().map(|t| r.test(t, cancel)).collect(),
         Err(v) => vec![v; tests.len()],
+    }
+}
+
+/// Parse `spec`, then run the structograms on `tests`. `Err` says what is wrong with the
+/// specification.
+pub fn check(
+    program: &Program,
+    spec: &str,
+    tests: &[String],
+    cancel: &AtomicBool,
+) -> Result<Vec<Verdict>, String> {
+    match crate::parse(spec) {
+        Ok(spec) => Ok(run_tests(program, &spec, tests, cancel)),
+        Err(diags) => Err(match diags.first() {
+            Some(d) if d.line > 0 => {
+                format!("Fix the specification first (line {}: {})", d.line, d.title)
+            }
+            Some(d) => format!("Fix the specification first ({})", d.title),
+            None => "Fix the specification first".into(),
+        }),
     }
 }

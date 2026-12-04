@@ -53,17 +53,6 @@ pub(super) fn while_loop(cond: impl AsRef<str>, body: Vec<Node>) -> Node {
     })
 }
 
-pub(super) fn conjuncts(e: &Expr) -> Vec<&Expr> {
-    match &*e.kind {
-        ExprKind::Bin(BinOp::And, a, b) => {
-            let mut v = conjuncts(a);
-            v.extend(conjuncts(b));
-            v
-        }
-        _ => vec![e],
-    }
-}
-
 /// Needs no parentheses after `nem` or inside a longer expression.
 pub(super) fn atomic(e: &Expr) -> bool {
     matches!(
@@ -236,32 +225,36 @@ pub(super) fn renamed(
     }
 }
 
-const NEGATED: [(&str, &str); 4] = [("<", ">="), (">", "<="), ("=", "!="), ("|", "∤")];
-
-pub(super) fn negated(op: &str) -> Option<&'static str> {
-    NEGATED.iter().find_map(|&(a, b)| match op {
-        _ if op == a => Some(b),
-        _ if op == b => Some(a),
-        _ => None,
-    })
-}
-
-pub(super) fn mirrored(op: &str) -> Option<&'static str> {
-    Some(match op {
-        "<" => ">",
-        ">" => "<",
-        "<=" => ">=",
-        ">=" => "<=",
-        "=" => "=",
-        "!=" => "!=",
-        _ => return None,
-    })
-}
-
 /// `=` with a target on one side: (target, value).
 pub(super) fn equation(e: &Expr) -> Option<(&Expr, &Expr)> {
     match &*e.kind {
         ExprKind::Cmp(v, ops) if v.len() == 2 && ops[0] == "=" => Some((&v[0], &v[1])),
+        _ => None,
+    }
+}
+
+/// Is this statement an assignment to `name` (not inside a decision or a loop)?
+pub(super) fn sets_at_top(n: &Node, name: &str) -> bool {
+    matches!(&n.kind, Kind::Statement(t) if t.text.trim_start().starts_with(&format!("{name}:=")))
+}
+
+/// `∀i∈[lo..hi]:(body)` and `FORALL(i=lo..hi, body)`: the variable, the bounds and the body.
+pub(super) fn forall_form(e: &Expr) -> Option<(&str, &Expr, &Expr, &Expr)> {
+    match &*e.kind {
+        ExprKind::Quant {
+            all: true,
+            var,
+            lo,
+            hi,
+            body,
+        } => Some((var, lo, hi, body)),
+        ExprKind::Macro {
+            name,
+            var,
+            lo,
+            hi: Some(hi),
+            args,
+        } if canonical(name) == "FORALL" && args.len() == 1 => Some((var, lo, hi, &args[0])),
         _ => None,
     }
 }

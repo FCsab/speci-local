@@ -129,7 +129,7 @@ speci-local accepts and rejects the same specifications as the online editor and
 | Logic | ∀/∃ and their word forms (`forall`/`minden`, `exists`/`létezik`, `in`/`eleme`), `true`/`igaz`, `false`/`hamis`, `->`, cases `{a, ha c; b egyébként}` |
 | Arithmetic | `\|`, `∤`, `<>`, `mod`/`%`, `div`, `n!`, `abs`, `sqrt`, `round`/`kerekít`, `length`/`hossz`, `from`/`tól`, `to`/`ig` |
 | Test data | YAML; an array or record may span several rows, and Enter in the test case editor indents like a JSON editor |
-| Patterns | `SUM`, `COUNT`, `MAX`, `MIN`, `EXISTS`, `FORALL`, `SELECT`, `SEARCH`, `COPY`, `MIS`, `CONDMAX`, `CONDMIN` and their other names (`SZUMMA`, `MEGSZÁMOL`, `ELDÖNT`, `MIND`, `KERES`, `KIVÁLASZT`, `MÁSOL`/`MAP`, `KIVÁLOGAT`/`FILTER`, `MAXHA`, `MINHA`, …) |
+| Patterns | `SUM`, `COUNT`, `MAX`, `MIN`, `EXISTS`, `FORALL`, `SELECT`, `SEARCH`, `COPY`, `MIS`, `CONDMAX`, `CONDMIN` and their other names (`SZUMMA`, `MEGSZÁMOL`, `ELDÖNT`, `MIND`, `KERES`, `KIVÁLASZT`, `MÁSOL`/`MAP`, `KIVÁLOGAT`/`FILTER`, `MAXHA`, `MINHA`, …). `SUM` also has the general form `SUM(i=1..n, f(i), start, op)` where `op` is `+`, `*`, `and`/`és`, `or`/`vagy` or the name of a two-parameter function |
 
 It also rejects what the online editor rejects: `→`, `∧`/`∨`, `ABS`, `element`, `SELECT(i≥…)`, several functions in one block, outputs in the precondition, declared variables missing from the postcondition, and test cases that leave out a value or repeat a constant.
 
@@ -147,6 +147,9 @@ It also rejects what the online editor rejects: `→`, `∧`/`∨`, `ABS`, `elem
 - Syntax highlighting, line numbers and context-aware completion: block headers at the start of a line, set names after `∈`, and the variables, types and functions you've declared.
 - Patterns and quantifiers insert as snippets, e.g. `SUM` becomes `SUM(i=1..n, |)`. Use ↑↓ to choose, Tab or Enter to insert, Esc to close.
 - Special characters: the symbol buttons, **Alt+1 … Alt+6** (**⌥1 … ⌥6** on macOS) for ∈ ∀ ∃ ≠ ≤ ≥, or type `forall`, `exists`, `leq` and let completion turn them into symbols. `<=`, `>=` and `!=` typed by hand become ≤ ≥ ≠.
+- Editing aids in all three editors (Vim keys on or off): **Tab** on several selected lines indents all of them and **Shift+Tab** outdents (Tab elsewhere goes to the next indentation stop); **Ctrl+/** comments lines (`//`, `#` in test cases); **Alt+↑/↓** moves lines and **Alt+Shift+↑/↓** copies them; **Alt+Shift+F** re-indents the selection or the whole text; Enter keeps the indentation and goes one level deeper after `{`, `(` or `[`; brackets and quotes close themselves (typing the closer steps over it, Backspace takes an empty pair, typing a bracket over a selection wraps it); Backspace in the leading blanks goes back one level.
+- Vim keys: besides the motions and operators, `=` formats with a motion (`==`, `=ip`, `gg=G`, Visual `=`) by the brackets (C#: 4 spaces, specification and test cases: 2), `>` / `<` indent by the language's unit (a Visual count repeats it), **Ctrl-A / Ctrl-X** add to and subtract from the number under the cursor, and `o` indents after an opening bracket.
+- The C# editor completes keywords, types, `Console` / `Math` / `int.Parse` calls, statement snippets (`for`, `foreach`, `while`, `if`, `Main` …, continuation lines take the indentation) and the words already in the text.
 - Light, dark or system theme, and an adjustable font size.
 
 ## Stuki (structograms)
@@ -233,6 +236,10 @@ Opening a `.st` file (or dropping it on the window) reads its structograms into 
 - On the Stuki tab, **Copy as text**, Ctrl+Shift+C or Shift-clicking the copy button copies only the structograms, as one `STUKI1:…` line.
 - **Open in web editor** in the settings menu opens the current tab's project in the ELTE web editor; **Copy web editor link** copies that link instead. The web editor has no title, so a specification's title goes in as its first comment line.
 - Paste (Ctrl+Shift+V) reads either line and opens it on the right tab: a `SPECI1:` line replaces the whole project, a `STUKI1:` line only the structograms (Ctrl+Z undoes that). It also accepts plain specification text, a `.st` file's text, and the web apps' share links (`…/specifikacio/v1/?data=…`, `…/stuki/v1/?data=…`).
+- **Convert links…** in the settings menu opens a small converter for everything that travels as text: a `SPECI1:` / `STUKI1:` line (or specification text, or a `.st` file's text) becomes a web editor link, a link becomes a line, a link can be decoded to the specification text or the structogram JSON, and the C# program of the Code tab becomes a Stuki link or a `STUKI1:` line. Paste into the box (or *Use the Code tab*), then *Copy result*, *Open link* or *Import as project*. Wrapped lines are fine.
+- On the Code tab, **To Stuki** turns the program's methods into structograms that **Run tests** can run on the test cases of the specification, written the way **From spec** writes them: statements are `x:=expr` and conditions are specification expressions (`=`, `≤`, `and`, `mod`, `div` for integer division, `abs(x)`, `length(a)`), a `for (int i = lo; i <= hi; i++)` whose body does not change `i` or the bounds is the count loop `i=lo..hi`, a method is a function (`Name(a:Integer):Integer`, the trailing `return` is the footer) and a `void` helper called as a statement (`Input(out n, out a);`) is written into its caller. The input and the output are one statement each, `In: n, x` first and `Out: s` last (`Be:` / `Ki:` for a Hungarian specification), whatever the program does to read and print them (`ReadLine`, `Split`, `int.Parse`, loops over the elements, `WriteLine` with texts around the values); with a specification in the project the names are its own and its variables are left out of the variables box. The program is read as running with the input and output redirected: `Console.IsInputRedirected`, `IsOutputRedirected` and `IsErrorRedirected` are `true`, the branch that would not run is left out, and what only works at a console (`ReadKey`, `Clear`, `Console.Error`, colors, `Thread.Sleep`, …) is ignored. A statement the runner cannot run (`break`, a `return` in the middle, `foreach`, a call that is not a function) stays as a statement line, and the status bar names it. Ctrl+Z on the Stuki tab undoes the conversion. It is a scanner for textbook algorithms, not a C# compiler: `try` / `using` / `lock` are flattened to their bodies, and lambdas, LINQ and local functions are not supported.
+- **Friendly** (next to *Functions* on the Code tab, console mode): the program also gets a version for a person at the keyboard, chosen at run time when the input / output is not redirected (`Console.IsInputRedirected` / `IsOutputRedirected`). The version for redirected input and output is the one without the option, and is what Run tests. The friendly input asks for each line (`input 'n' and 'k': `), says when the number of values is wrong and asks again until the values are right; the bounds come from the specification (the types `N` and `[a..b]`, and the `Ef:` conjuncts that talk about one input or about inputs typed before it, `∀` over the elements of an array for every element). What is too complicated to check is not checked, and the notes say so. The friendly output says what each value is. Only retry loops are used: no `break`, `continue` or `return`.
+- **Save C#** (on the Code tab) saves only the C# program as a `.cs` file; the project's `.sp` file is left alone (it keeps the program too). In the terminal version: `Space S` or `:savecs [file]`.
 - If the system clipboard can't be read, a box opens where you can paste with Ctrl+V instead.
 
 ## Keyboard shortcuts
@@ -251,6 +258,18 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt.
 | Ctrl+C | Stuki, outside a text field: copy the structogram as a picture |
 | Delete | Stuki: remove the selected element |
 | Ctrl+wheel | Stuki: zoom |
+
+## Terminal version
+
+`speci-tui` is the same editor for the terminal: specifications, test cases, step-by-step
+evaluation and structograms, driven entirely by vim-style keys (no mouse needed), made for
+150×40 and still usable in much smaller terminals. It builds without any windowing libraries:
+
+```sh
+cargo run --release -p speci-tui -- task.sp
+```
+
+See [`tui/README.md`](tui/README.md) for the keys.
 
 ## Phones and Android
 
@@ -354,10 +373,14 @@ Add `--target x86_64-linux-android` to build only for the emulator. The app logs
 ```sh
 cargo test                                   # unit, UI and integration tests
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-CI runs all three on every push, builds the desktop app on Windows, Linux and macOS, and builds a debug APK.
+`--workspace` also checks the terminal app (`tui/`) and the Android crate, which the plain commands skip. The lints every package shares are in `[workspace.lints]` in `Cargo.toml`; `tui/` adds a stricter block of its own.
+
+The tests in `tests/dotnet.rs` and `tests/dotnet_layouts.rs` build and run real C# programs, so they need the .NET SDK (`dotnet` on the PATH) and take about a minute together. Without the SDK they skip themselves; set `SPECI_REQUIRE_DOTNET=1` to make a missing SDK a failure instead. Run only them with `cargo test --test dotnet --test dotnet_layouts`.
+
+CI runs these on every push, builds the desktop app on Windows, Linux and macOS, and builds a debug APK.
 
 | Path | What it holds |
 | --- | --- |
@@ -369,14 +392,16 @@ CI runs all three on every push, builds the desktop app on Windows, Linux and ma
 | `src/app/` | the window: toolbar, panes, results, stepper, dialogs, background evaluation |
 | `src/stuki/` | the structogram editor: model, layout, canvas, colors, PNG, and the web Stuki's JSON (`.st` files and the `stuki` block of `.sp` files) |
 | `src/stuki/run/` | running structograms on test cases: compiler and machine |
+| `src/csharp.rs`, `src/ioplan.rs`, `src/dotnet.rs` | writing the C# program from the specification; the line layout of its console input and output; building and running it with `dotnet` |
 | `src/platform.rs` | what differs between the desktop systems and Android |
 | `android/` | the Android wrapper crate |
-| `tests/` | case studies, edge cases, limits, and a fuzzer that damages valid documents |
+| `tests/` | case studies, edge cases, limits, a fuzzer that damages valid documents, and the tests that need the .NET SDK |
 
 How the pieces are tested against each other:
 
 - `tests/cases.rs` holds case studies from the ELTE manual.
 - `tests/fuzz.rs` damages valid documents in thousands of small ways. The parser, the evaluator and the structogram runner must answer each with a verdict or a message, never a panic.
+- `tests/dotnet.rs` and `tests/dotnet_layouts.rs` build and run the generated C# programs with `dotnet` (the second tries every line layout of the console input and output: the program reads the text `ioplan` lays out and prints the expected output). Tests that depend on an outside tool go in `tests/`, not next to the unit tests.
 - The UI tests (`src/app/tests.rs`) drive the real window with [egui_kittest](https://crates.io/crates/egui_kittest).
 
 `SKILL.md` is a manual of the specification language as the online editor defines it, usable as a skill for AI assistants.

@@ -2,11 +2,12 @@
 
 use super::theme::theme_buttons;
 use super::{App, Tab, Tool, data_editor_id, line_col, spec_editor_id};
+use crate::convert;
 use crate::editor::cursor_of;
 use crate::platform;
 use crate::ui::{
     self, ACCENT, GREEN, I_COPY, I_DATA, I_FAIL, I_GEAR, I_NEW, I_OK, I_OPEN, I_PASTE, I_SAVE,
-    I_SPEC, I_STUKI, I_VIEW, I_WARN, RED,
+    I_SPEC, I_STUKI, I_VIEW, I_WAND, I_WARN, RED,
 };
 use eframe::egui::{self, RichText, TextEdit, TextStyle};
 
@@ -28,16 +29,17 @@ impl App {
             Act::Open => self.file_open(),
             // structograms: a picture to paste into documents; Shift-click: the project as a text line
             Act::Copy if self.tool == Tool::Stuki && !shift => {
-                self.stuki.copy_image(ui.ctx(), None)
+                self.stuki.copy_image(ui.ctx(), None);
             }
             Act::Copy if self.tool == Tool::Stuki => self.stuki.copy_project(ui.ctx()),
+            Act::Copy if self.tool == Tool::Code => self.code_copy(ui.ctx()),
             Act::Copy => self.copy_project(ui.ctx()),
             Act::Paste => self.paste_project(),
             Act::Save => self.file_save(shift),
         }
     }
 
-    /// New, Open | Copy, Paste, Save — reversed for right-to-left layouts.
+    /// New, Open | Copy, Paste, Save — the same in both tools, reversed for right-to-left layouts.
     fn file_buttons(&mut self, ui: &mut egui::Ui, rtl: bool) {
         let mut groups = [
             vec![Act::New, Act::Open],
@@ -62,6 +64,10 @@ impl App {
                     Act::Copy if stuki => (
                         I_COPY,
                         "Copy the selected structogram as a picture (Ctrl+C)\nShift-click: copy the structograms as one text line (Ctrl+Shift+C)",
+                    ),
+                    Act::Copy if self.tool == Tool::Code => (
+                        I_COPY,
+                        "Copy the C# program to the clipboard (Ctrl+Shift+C)",
                     ),
                     Act::Copy => (
                         I_COPY,
@@ -91,22 +97,74 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            let code = self.tool == Tool::Code;
             if ui
-                .button("Open in web editor")
-                .on_hover_text("Open this project in the ELTE web editor (progalap.elte.hu)")
+                .button(if code {
+                    "Open in Carbon"
+                } else {
+                    "Open in web editor"
+                })
+                .on_hover_text(if code {
+                    "Open the C# program in carbon.now.sh, to make an image of it"
+                } else {
+                    "Open this project in the ELTE web editor (progalap.elte.hu)"
+                })
                 .clicked()
             {
                 self.open_in_web_editor(ui.ctx());
                 ui.close();
             }
             if ui
-                .button("Copy web editor link")
-                .on_hover_text("Copy a link that opens this project in the ELTE web editor")
+                .button(if code {
+                    "Copy Carbon link"
+                } else {
+                    "Copy web editor link"
+                })
+                .on_hover_text(if code {
+                    "Copy a link that opens the C# program in carbon.now.sh"
+                } else {
+                    "Copy a link that opens this project in the ELTE web editor"
+                })
                 .clicked()
             {
                 self.copy_web_link(ui.ctx());
                 ui.close();
             }
+            ui.separator();
+            ui.menu_button("Convert links…", |ui| {
+                ui.set_min_width(240.0);
+                for (op, hint) in [
+                    (
+                        convert::Op::Auto,
+                        "Turn a SPECI1:/STUKI1: line into a link, or a link into a line",
+                    ),
+                    (
+                        convert::Op::ToUrl,
+                        "A line, specification text or .st JSON → progalap.elte.hu link",
+                    ),
+                    (
+                        convert::Op::ToLine,
+                        "A progalap.elte.hu link → SPECI1:/STUKI1: line",
+                    ),
+                    (
+                        convert::Op::Decode,
+                        "A link → the specification text, or the structogram JSON",
+                    ),
+                    (
+                        convert::Op::CsToUrl,
+                        "The C# program (Code tab) → Stuki link",
+                    ),
+                    (
+                        convert::Op::CsToLine,
+                        "The C# program (Code tab) → STUKI1: line",
+                    ),
+                ] {
+                    if ui.button(op.label()).on_hover_text(hint).clicked() {
+                        self.open_convert(op);
+                        ui.close();
+                    }
+                }
+            });
             ui.separator();
             ui.label("Font size");
             ui.add(egui::Slider::new(&mut self.font, 12.0..=28.0).suffix(" px"));
@@ -125,7 +183,7 @@ impl App {
     }
 
     /// Switches the Vim keybindings of the code editors on and off.
-    fn vim_toggle(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn vim_toggle(&mut self, ui: &mut egui::Ui) {
         let label = RichText::new("Vim").monospace();
         if ui
             .toggle_value(&mut self.vim, label)
@@ -153,6 +211,8 @@ impl App {
         .on_hover_text("Specification editor with test cases");
         ui.selectable_value(&mut self.tool, Tool::Stuki, format!("{I_STUKI}  Stuki"))
             .on_hover_text("Structogram editor (saved in the same .sp file)");
+        ui.selectable_value(&mut self.tool, Tool::Code, "C#  Code")
+            .on_hover_text("C# program written from the specification and the structograms, with a Run button (needs dotnet)");
     }
 
     /// The task title, at most `width` wide, then the unsaved-changes dot (for the whole project).
@@ -204,7 +264,7 @@ impl App {
                 self.right_buttons(ui);
                 // the title gets what is left
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    self.title(ui, 260.0)
+                    self.title(ui, 260.0);
                 });
             });
         });
@@ -213,29 +273,18 @@ impl App {
         } else if !one_row {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.right_buttons(ui)
+                    self.right_buttons(ui);
                 })
             });
         }
     }
 
-    /// Files, panes, Vim, settings and theme, laid out right to left.
+    /// Files, settings and theme, laid out right to left — the same for every tool.
     fn right_buttons(&mut self, ui: &mut egui::Ui) {
         let right = ui.max_rect().right();
         theme_buttons(ui, true);
         self.settings_menu(ui);
         ui.separator();
-        if self.tool == Tool::Spec {
-            self.vim_toggle(ui);
-            ui.separator();
-            ui.toggle_value(&mut self.show_v, I_VIEW)
-                .on_hover_text("Evaluation pane");
-            ui.toggle_value(&mut self.show_d, I_DATA)
-                .on_hover_text("Test cases pane");
-            ui.toggle_value(&mut self.show_s, I_SPEC)
-                .on_hover_text("Specification pane");
-            ui.separator();
-        }
         self.file_buttons(ui, true);
         // changes with the font size and the tool: lay this frame out again with the new width
         let width = right - ui.min_rect().left();
@@ -243,6 +292,33 @@ impl App {
             self.toolbar_right = width;
             ui.ctx().request_discard("toolbar width changed");
         }
+    }
+
+    /// The action bar of the Specification editor: what only this tool does.
+    pub(super) fn spec_menu(&mut self, ui: &mut egui::Ui) {
+        let narrow = self.narrow;
+        ui.horizontal_wrapped(|ui| {
+            self.vim_toggle(ui);
+            if ui
+                .button(format!("{I_WAND}  Reduction"))
+                .on_hover_text(
+                    "Write the reduction table (visszavezetési táblázat) under the specification:\nfor every theorem (SZUMMA, DARAB, KERES, …) its template and what each part of it is here.\nPress again to update it.",
+                )
+                .clicked()
+            {
+                self.spec_reduction(ui.ctx());
+            }
+            if narrow {
+                return; // phones switch panes with the tabs below
+            }
+            ui.separator();
+            ui.toggle_value(&mut self.show_s, I_SPEC)
+                .on_hover_text("Specification pane");
+            ui.toggle_value(&mut self.show_d, I_DATA)
+                .on_hover_text("Test cases pane");
+            ui.toggle_value(&mut self.show_v, I_VIEW)
+                .on_hover_text("Evaluation pane");
+        });
     }
 
     /// Phones: the title, then the buttons, then one tab per pane.
@@ -256,7 +332,7 @@ impl App {
             ui.separator();
             self.settings_menu(ui);
         });
-        if self.tool == Tool::Stuki {
+        if self.tool != Tool::Spec {
             return;
         }
         ui.horizontal(|ui| {
@@ -288,6 +364,10 @@ impl App {
     }
 
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
+        if self.tool == Tool::Code {
+            self.code_status(ui);
+            return;
+        }
         if self.tool == Tool::Stuki {
             ui::status_bar(
                 ui,

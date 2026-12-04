@@ -1,0 +1,207 @@
+# Moving around @general
+Tab / Shift-Tab  ·  next / previous pane (when not typing)
+Ctrl-w h/l/w/W  ·  move between panes (like vim windows)
+Ctrl-w 1/2/3  ·  jump to a pane
+Ctrl-w o  ·  zoom the pane (again to restore)
+Ctrl-w t  ·  next tool (Specification, Structogram, Code)
+F2 / gt / gT  ·  next / previous tool
+F1 / ?  ·  this help
+Esc  ·  back to a calm state
+
+# Leader keys: press Space, then ... @general
+Space w / W  ·  save / save as          (Ctrl-s saves too)
+Space o / n  ·  open / new
+Space q  ·  quit (asks about unsaved changes)
+Space y  ·  copy the whole project as one line
+Space p  ·  paste a project line (or paste with the terminal)
+Space u  ·  the link and conversion menu (see "Links and conversions")
+Space T  ·  light / dark colors
+Space A  ·  ASCII mode on / off (:set ascii | :set utf8, or start with --ascii)
+Space 1 / 2 / 3  ·  Specification / Structogram / Code
+Space z  ·  zoom
+
+# Command line (:) @general
+:w [file]  :wq  :q  :q!  :e file  :new  :saveas file
+:set light|dark  :set ascii|utf8  :zoom  :help  :spec  :stuki  :code
+:copy  :paste  :N  ·  go to line N
+:url  :tourl  :toline  :decode  :csurl  :csline  :weblink  :openweb  ·  links, see below
+Up/Down  ·  command history
+
+# Links and conversions (Space u) @links
+The ELTE web editors (progalap.elte.hu) share projects as links with data=... in them; this
+program shares them as SPECI1: / STUKI1: lines. The input comes from the clipboard (or from the
+command's argument), the result is copied. Wrapped lines are fine.
+Space u, then:
+  a  ·  guess: a line becomes a link, a link becomes a line     (:url [text])
+  l  ·  line / specification text / .st JSON  ->  web editor link   (:tourl [text])
+  u  ·  web editor link  ->  SPECI1: / STUKI1: line                 (:toline [link])
+  d  ·  web editor link  ->  the specification text or the structogram JSON
+        (:decode [link] [file]  also writes it to a file)
+  c  ·  C# program  ->  Stuki link, with one structogram per method  (:csurl)
+  C  ·  C# program  ->  STUKI1: line                                 (:csline)
+  w  ·  copy the web editor link of this tool's project  (:weblink; in the Code tool the
+        program as structograms)
+  o  ·  open it in the browser                           (:openweb)
+Pasting a link or a line outside insert mode (Space p) imports it into the editors.
+
+# Specification → structogram @spec
+Space f  ·  build structograms from the current specification (works from both tools)
+:fromspec  ·  the same, from the command line
+The result opens in the Structogram tool and runs on your test cases right away.
+(If the specification has errors, fix them first; Space f tells you which line.)
+
+# Leader keys: Specification tool @spec
+Space g  ·  write the reduction table (visszavezetési táblázat) under the specification:
+            for every theorem (SZUMMA, DARAB, KERES, …) its template and what each part of it is
+            here, as a comment; Space g again updates it (:reduction)
+Space r  ·  evaluate now (F5)
+Space a  ·  auto-evaluation on / off
+Space t / d  ·  new / delete test case
+Space s  ·  insert the variable names into the test case
+Space v  ·  Evaluation view: results / stepper / step list
+]t / [t  ·  next / previous test case
+]e / [e  ·  next / previous error line
+:run  :set auto|noauto  :tnew  :tdel  :tnext  :tprev  :t N  :scaffold  :view results|stepper|steps
+
+# C# code @code
+The third tool is one C# editor (vim keys or simple editing, highlighting, completion, the indentation follows the braces; = and :format re-indent).
+Space f  ·  write the program from the specification and the structograms (asks first when
+            you edited it; if the Structogram tool is empty the From spec ones are used)
+Space m  ·  the program uses the test case's values  /  reads them from the console
+Space F  ·  Input, Process and Output as functions of their own (:functions [on|off])
+Space N  ·  the friendly console program (:friendly [on|off]): besides the program that reads the
+            input unchecked and prints it plainly (what Space r runs), it has a version for a
+            person at the keyboard - used when the input / output is not redirected. It says what
+            it asks for, checks the bounds the specification gives (the types and Ef:), asks again
+            when a value is wrong (no break / continue / return, only retry loops) and says what it
+            prints. What it could not check is listed in :notes. Console mode only.
+Space r (F5)  ·  build and run it with dotnet from the PATH;  Space x stops it
+Space s  ·  C# -> structograms: every method of the program becomes a structogram and the
+            Structogram tool opens (replaces its content; :fromcode or :tostuki too)
+Space u  ·  links: C# -> Stuki link / STUKI1: line (c / C), web link, decode ...
+Space i  ·  console mode: fill the input box from the test case
+Space y or c  ·  copy the program;  Space b / B  ·  copy / open a carbon.now.sh link
+Space S  ·  save only the C# program as a .cs file (asks for the name; the project is not written)
+]t / [t  ·  test case the program is made for;  ]e / [e  ·  next compiler error
+Tab / Shift-Tab  ·  program, console input (console mode only), output
+Output pane: j k Ctrl-d Ctrl-u gg G scroll,  Enter jumps to the first compile error
+Console mode while the program runs: Enter on a line of the input box sends it (:send text too)
+:convert  :mode test|console  :functions  :friendly  :run  :stop  :fill  :carbon [open]  :savecs [file]  :send text  :notes
+:fromcode  :csurl  :csline  :weblink  :openweb
+:notes  ·  what the conversion could not translate (the // TODO lines) or guessed
+Under the input box the test case's expected output is shown, and after a run
+the output is compared with it (matches / differs).
+It is saved in the .sp file with the specification and the structograms, and so are the
+settings (test values or console, functions, friendly, line layout).
+
+# Editing text (vim keys) @editing
+i a I A o O  ·  insert
+Esc  ·  back to normal mode
+h j k l w b e 0 $ gg G  ·  move
+f t F T ; ,  ·  find a character
+d c y  ·  with motions or text objects (dw, ci(, yap, ...)
+x X D C s S r p P J ~ .  ·  the usual
+> < =  ·  indent / outdent / format lines with a motion (>>, <<, ==, >ip, gg=G); in visual mode a
+        count repeats it (3>). = re-indents by the brackets: C# 4 spaces, the specification and the
+        test cases 2 (a line outside every bracket keeps its indentation there); trailing blanks go
+Ctrl-a / Ctrl-x  ·  add / subtract 1 (or a count) to the number under or after the cursor
+o  ·  after a line that ends in { ( [ the new line is one level deeper
+u / Ctrl-r  ·  undo / redo
+v V  ·  visual mode
+* #  ·  search the word under the cursor
+/text  ·  search
+n N  ·  next / previous match
+Ctrl-d / Ctrl-u  ·  half page
+Ctrl-e / Ctrl-y  ·  scroll
+In insert mode:
+Ctrl-n / Ctrl-p  ·  complete word, header, MACRO or symbol (forall, exists, leq ...)
+Ctrl-k  ·  digraph: Ctrl-k (-  gives ∈,  FA ∀,  TE ∃,  != ≠,  =< ≤,  >= ≥
+Alt-1 .. Alt-6  ·  ∈ ∀ ∃ ≠ ≤ ≥ (some terminals keep Alt for themselves: use the next ones)
+\in \all \ex \ne \le \ge \not  ·  type the name, then a space, Tab or Esc: it turns into ∈ ∀ ∃ ≠ ≤ ≥ ¬ (\nd is ∤)
+in forall exists not <= >= !=  ·  you never need the symbols: the language accepts these words
+<=  >=  !=  ·  typed, they turn into ≤ ≥ ≠ by themselves
+Ctrl-w / Ctrl-u  ·  delete word / to line start
+Ctrl-t / Ctrl-d  ·  indent / outdent the line
+Tab  ·  complete the word before the cursor (Tab / Shift-Tab cycle, a box lists the candidates);
+        after blanks it goes to the next indentation stop. In C# it knows keywords, types,
+        Console / Math / int.Parse calls, snippets (for, foreach, while, if, Main …) and the words
+        of the text; `Console.Wr` completes as a whole
+( [ { \" '  ·  the partner is added (not before a word); typing it steps over it, Backspace in an
+             empty pair takes both, a closing } first on its line steps back a level
+Enter  ·  keeps the indentation, one level deeper after { ( [ (and splits a {} pair)
+Backspace  ·  in the blanks before a line's first word it goes back one indentation level
+:format  ·  re-indent the selection or the whole text (:fmt, :indent)
+
+# Simple editing (no vim keys) @simple
+F3 or :set simple / :set vim  ·  switch between Vim keys and plain editing. In simple mode the
+        editor is always in insert mode; Esc only drops the selection.
+Ctrl-p  ·  command line (:save, :set vim ...)     F6  ·  next pane (like Ctrl-w w)
+Shift + arrows / Home / End / PgUp / PgDn  ·  select;  Ctrl-← / Ctrl-→ move by words; Ctrl-a all
+Tab / Shift-Tab  ·  with several lines selected: indent / outdent all of them
+Ctrl-c / Ctrl-x / Ctrl-v  ·  copy / cut (the line without a selection) / paste
+Ctrl-z / Ctrl-y  ·  undo / redo
+Ctrl-/ (or Alt-/)  ·  comment the lines out or back in:  // in C# and the specification, # in test cases
+Ctrl-d  ·  duplicate the line / selection     Ctrl-l  ·  select the line
+Alt-↑ / Alt-↓  ·  move the lines;  Alt-Shift-↑ / ↓  ·  copy them
+Alt-f  ·  format (re-indent) the selection or the whole text
+Typing over a selection replaces it; brackets, quotes, Enter, Backspace and completion work as in
+insert mode above.
+
+# Evaluation pane @eval
+j / k  ·  scroll
+Ctrl-d / Ctrl-u  ·  half page
+gg / G  ·  top / bottom
+J / K  ·  next / previous test case
+Enter  ·  jump to the location of the problem
+v  ·  results → stepper → step list
+s S r  ·  stepper / list / results
+Stepper: h / l (or ← →) previous / next step, gg / G first / last
+Step list: j / k choose, Enter shows the step
+
+# Structogram: moving and editing @stuki
+j k  ·  next / previous element
+h  ·  parent
+l  ·  first inside
+w b  ·  sibling
+{ }  ·  previous / next structogram
+gg G  ·  first / last
+e i a Enter  ·  edit the text (Enter saves, Esc cancels)
+cc  ·  replace the text
+o / O  ·  add after / before, then: s statement, d decision, w while loop,
+          r repeat loop, c case (multi-way)
+dd  ·  delete (the element can be pasted)
+yy  ·  copy
+p / P  ·  paste after / before
+J / K  ·  move the element down / up
++c / +d  ·  add a case / the default case to a multi-way decision
+th tv tr  ·  show or hide the name, the variables, the return value
+n  ·  new structogram
+u / Ctrl-r  ·  undo / redo
+Ctrl-d / Ctrl-u / Ctrl-f / Ctrl-b  ·  page
+zh / zl  ·  scroll sideways
+While editing a text: Ctrl-k digraphs, Alt-1..6 symbols, <= >= != convert.
+
+# Structogram: leader keys and tests @stuki
+Space f  ·  build structograms from the specification (replaces the current ones)
+Space c  ·  copy the picture as text
+:export file.txt  ·  write it to a file
+]t / [t or T  ·  which test case the red mark shows
+:run  ·  run the tests again
+
+# Files @files
+Open and Save as show a file browser:
+j k gg G Ctrl-d Ctrl-u  ·  move
+l / Enter  ·  open folder or file
+h / Backspace  ·  up
+~  ·  home folder
+.  ·  hidden files
+a  ·  all files
+/  ·  filter
+Save as: i edits the file name, Enter saves (Enter again to overwrite).
+The terminal's paste (Ctrl+Shift+V, Cmd+V) inserts text where you are typing.
+Pasting a copied project line outside insert mode imports it.
+
+# About @about
+The same engine as the window app: files (.sp, .st) and copied project lines are
+interchangeable with it. An .sp file holds the specification, the tests, the structograms
+and the C# program.  Close this help with q or Esc.

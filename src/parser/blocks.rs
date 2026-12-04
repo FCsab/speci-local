@@ -52,8 +52,11 @@ const WRONG_HEADERS: &[(&str, &str)] = &[
 ];
 
 fn kind_name(k: BlockKind, hu: bool) -> &'static str {
-    let i = HEADERS.iter().position(|(_, kk)| *kk == k).unwrap();
-    HEADERS[i + hu as usize].0
+    HEADERS
+        .iter()
+        .position(|(_, kk)| *kk == k)
+        .and_then(|i| HEADERS.get(i + usize::from(hu)))
+        .map_or("", |h| h.0)
 }
 
 pub(super) struct Block {
@@ -119,7 +122,7 @@ pub(super) fn split_blocks(src: &str) -> Result<Vec<Block>, Diagnostic> {
                 .iter()
                 .find(|(h, _)| h.to_lowercase() == lower)
                 .map(|(h, _)| *h);
-            let looks_like_header = word.chars().next().unwrap().is_uppercase()
+            let looks_like_header = word.chars().next().is_some_and(char::is_uppercase)
                 || wrong.is_some()
                 || case_twin.is_some();
             if looks_like_header {

@@ -2,7 +2,7 @@
 
 use super::value::set;
 use super::{Env, Eval, R, Value};
-use crate::parser::Expr;
+use crate::parser::{BinOp, Expr, ExprKind};
 use std::cmp::Ordering;
 
 pub fn result_names(name: &str) -> &'static [&'static str] {
@@ -42,7 +42,10 @@ impl Eval<'_> {
                 .doc("ch06-05-select.html").explain(format!("No `{var}` ≥ {b} satisfies `{}` (searched a million values).", self.t(&args[0])))
                 .hint("SELECT assumes a match exists. Prove it in the precondition (e.g. `∃i∈[1..n]:(…)`), or use SEARCH if it may not exist."));
         }
-        let end = self.int(hi.unwrap(), env, "The range end")?;
+        let Some(hi) = hi else {
+            return Err(self.err(e, format!("{name} needs a range `from..to`")));
+        };
+        let end = self.int(hi, env, "The range end")?;
         self.check_range(e, b, end)?;
         let at = |env: &mut Env, i: i64| {
             set(env, var, Value::Int(i));
@@ -65,6 +68,16 @@ impl Eval<'_> {
             }
         };
         match name {
+            // SUM(i=b..e, f(i), start, op): start, then op(acc, f(i)) for every i
+            "SUM" if args.len() == 3 => {
+                let mut acc = self.eval(&args[1], env)?;
+                for i in range {
+                    at(env, i);
+                    let v = self.eval(&args[0], env)?;
+                    acc = self.combine(e, args, acc, v, env)?;
+                }
+                Ok(acc)
+            }
             "SUM" => {
                 let mut acc = Value::Int(0);
                 for i in range {
@@ -163,6 +176,7 @@ impl Eval<'_> {
                         Some((_, bv)) => {
                             let ord = match (&v, bv) {
                                 (Value::Str(p), Value::Str(q)) => p.cmp(q),
+                                (Value::Int(p), Value::Int(q)) => p.cmp(q),
                                 _ if v.is_num() && bv.is_num() => {
                                     v.num().partial_cmp(&bv.num()).unwrap_or(Ordering::Equal)
                                 }
@@ -185,11 +199,55 @@ impl Eval<'_> {
                     (None, true) => Ok(Value::Tuple(vec![Value::Bool(false), Value::Undef, Value::Undef], names)),
                     (None, false) => Err(self
                         .err(e, format!("{name} over an empty range ({b}..{end})"))
-                        .doc("ch06-03-max-min.html").explain(format!("{name} needs at least one element, but the range `{}..{}` is empty for this test case.", self.t(lo), self.t(hi.unwrap())))
+                        .doc("ch06-03-max-min.html").explain(format!("{name} needs at least one element, but the range `{}..{}` is empty for this test case.", self.t(lo), self.t(hi)))
                         .hint(format!("Require a non-empty range in the precondition (e.g. `n>0`), or use COND{name} if the range may be empty."))),
                 }
             }
             _ => unreachable!("unknown macro {name}"),
+        }
+    }
+}
+
+impl Eval<'_> {
+    /// `acc op v` for the general SUM, whose arguments are `[f, start, op]`: `op` is `+`,
+    /// `*`, `and`, `or` or the name of a function.
+    fn combine(
+        &mut self,
+        e: &Expr,
+        args: &[Expr],
+        acc: Value,
+        v: Value,
+        env: &mut Env,
+    ) -> R<Value> {
+        let (f, start, op) = (&args[0], &args[1], &args[2]);
+        let ExprKind::Var(name) = &*op.kind else {
+            unreachable!("checked by the parser")
+        };
+        match name.as_str() {
+            "+" => self.arith(e, BinOp::Add, start, f, acc, v),
+            "*" => self.arith(e, BinOp::Mul, start, f, acc, v),
+            "and" | "or" => match (&acc, &v) {
+                (Value::Bool(a), Value::Bool(b)) => {
+                    Ok(Value::Bool(if name == "and" { *a && *b } else { *a || *b }))
+                }
+                _ => {
+                    let (bad, x) = if matches!(acc, Value::Bool(_)) {
+                        (f, &v)
+                    } else {
+                        (start, &acc)
+                    };
+                    Err(self.err(
+                        bad,
+                        format!(
+                            "`{}` needs truth values, but `{}` is {}",
+                            name,
+                            self.t(bad),
+                            x.kind()
+                        ),
+                    ))
+                }
+            },
+            _ => self.call_values(e, name, vec![acc, v], env),
         }
     }
 }

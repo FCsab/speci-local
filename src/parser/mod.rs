@@ -10,8 +10,8 @@ mod lexer;
 pub use lexer::closing_quotes;
 
 pub use ast::{
-    BUILTINS, BinOp, Decl, Expr, ExprKind, Func, MACROS, MAX_DEPTH, Role, Spec, Type, line_col,
-    macro_alias, vars_in,
+    BUILTINS, BinOp, Decl, Expr, ExprKind, Func, MACROS, MAX_DEPTH, Role, Spec, Type, conjuncts,
+    line_col, macro_alias, vars_in,
 };
 
 use crate::diag::Diagnostic;
@@ -57,8 +57,10 @@ fn parse_blocks(src: &str) -> Result<Spec, Diagnostic> {
         }
         parsed?;
     }
-    let (pre, pre_kw) = pre.expect("a Pre block");
-    let (post, post_kw) = post.expect("a Post block");
+    let missing =
+        |block: &str| Diagnostic::new(1, 1, format!("The specification has no `{block}` block"));
+    let (pre, pre_kw) = pre.ok_or_else(|| missing("Pre:"))?;
+    let (post, post_kw) = post.ok_or_else(|| missing("Post:"))?;
     Ok(Spec {
         src: src.to_string(),
         decls,

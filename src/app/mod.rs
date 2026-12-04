@@ -1,8 +1,9 @@
-//! The application window: the specification editor with its test cases and results, and the
-//! Stuki tab.
+//! The application window: the specification editor with its test cases and results, the
+//! Stuki tab and the C# Code tab.
 
 #[cfg(target_os = "android")]
 mod android_files;
+mod code;
 mod dialogs;
 mod files;
 mod job;
@@ -45,7 +46,7 @@ enum Replace {
     New,
     Open,
     Load(PathBuf),
-    Import(crate::file::Project),
+    Import(Box<crate::file::Project>),
 }
 
 /// The pane shown on narrow (phone) screens, where only one fits.
@@ -57,7 +58,7 @@ enum Tab {
     Eval,
 }
 
-/// The two editors, each in its own tab.
+/// The editors, each in its own tab.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default, Debug)]
 pub enum Tool {
     /// Specifications and their test cases.
@@ -65,6 +66,8 @@ pub enum Tool {
     Spec,
     /// Structograms.
     Stuki,
+    /// The C# program, written from the other two and run with dotnet.
+    Code,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default)]
@@ -73,14 +76,6 @@ enum View {
     Results,
     Stepper,
     StepList,
-}
-
-fn sample() -> Doc {
-    Doc {
-        title: "Páratlan számok".into(),
-        spec: "Be:\nn∈N,\nszamok∈N[1..n]\n\nKi:\ndb∈N\n\nEf:\n-\n\nUf:\ndb=DARAB(i=1..n, szamok[i] mod 2 = 1)\n".into(),
-        tests: vec!["n: 5\nszamok: [3, 72, 81, 4, 5]\ndb: 3\n".into()],
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -117,6 +112,8 @@ struct App {
     /// The editor shown: specifications or structograms.
     tool: Tool,
     stuki: Stuki,
+    /// The C# program of the Code tab.
+    code: code::Code,
     /// Only one pane fits on screen (phones): `tab` picks it.
     #[serde(skip)]
     narrow: bool,
@@ -139,6 +136,9 @@ struct App {
     /// Fallback when the system clipboard can't be read: the user pastes here.
     #[serde(skip)]
     paste_box: Option<String>,
+    /// The “Convert links” dialog of the settings menu.
+    #[serde(skip)]
+    convert_box: Option<dialogs::ConvertBox>,
     #[serde(skip)]
     results: Vec<Option<Outcome>>,
     #[serde(skip)]
@@ -168,7 +168,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        let doc = sample();
+        let doc = Doc::sample();
         App {
             saved: doc.clone(),
             doc,
@@ -190,6 +190,7 @@ impl Default for App {
             tab: Tab::Spec,
             tool: Tool::Spec,
             stuki: Stuki::default(),
+            code: code::Code::default(),
             narrow: false,
             toolbar_right: 0.0,
             #[cfg(target_os = "android")]
@@ -199,6 +200,7 @@ impl Default for App {
             step: 0,
             traced_test: 0,
             paste_box: None,
+            convert_box: None,
             results: vec![],
             job: None,
             confirm: None,
@@ -277,7 +279,11 @@ impl eframe::App for App {
         if keys.run && self.tool == Tool::Spec {
             self.evaluate(now);
         }
+        if keys.run && self.tool == Tool::Code {
+            self.code_run(&ctx);
+        }
         self.poll_job();
+        self.poll_code(&ctx);
         self.auto_evaluate(&ctx, now);
         if keys.save || keys.save_as {
             self.file_save(keys.save_as);
@@ -348,7 +354,7 @@ impl App {
 
     /// Auto-evaluation: wait until typing pauses, then run in the background.
     fn auto_evaluate(&mut self, ctx: &egui::Context, now: f64) {
-        let h = job::doc_hash(&self.doc);
+        let h = self.doc.content_hash();
         if h != self.last_change.0 {
             self.last_change = (h, now);
         }
@@ -390,6 +396,7 @@ impl App {
             match self.tool {
                 Tool::Spec => self.copy_project(ctx),
                 Tool::Stuki => self.stuki.copy_project(ctx),
+                Tool::Code => self.code_copy(ctx),
             }
         }
         if paste {
@@ -421,6 +428,23 @@ impl App {
         egui::Panel::bottom("status")
             .frame(bar.inner_margin(Margin::symmetric(12, 3)))
             .show(ui, |ui| self.status_bar(ui));
+        if self.tool == Tool::Spec {
+            // the Specification editor's own action bar, like the one of the structograms
+            let menu = bar.inner_margin(Margin::symmetric(12, 6));
+            egui::Panel::top("spec-menu")
+                .resizable(false)
+                .frame(menu)
+                .show(ui, |ui| self.spec_menu(ui));
+        }
+        if self.tool == Tool::Code {
+            let menu = bar.inner_margin(Margin::symmetric(12, 6));
+            egui::Panel::top("code-menu")
+                .resizable(false)
+                .frame(menu)
+                .show(ui, |ui| self.code_menu(ui));
+            self.code_layout(ui);
+            return;
+        }
         if self.tool == Tool::Stuki {
             self.stuki.show(ui, &self.doc.spec, &self.doc.tests);
             if std::mem::take(&mut self.stuki.wants_spec) {

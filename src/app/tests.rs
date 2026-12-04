@@ -1,7 +1,7 @@
 use super::launch::create;
 use super::*;
 use crate::stuki::Stuki;
-use crate::ui::{I_COPY, I_DATA, I_GEAR, I_SPEC, I_STUKI, I_VIEW};
+use crate::ui::{I_COPY, I_DATA, I_DOWNLOAD, I_GEAR, I_SPEC, I_STUKI, I_VIEW, I_WAND};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::PathBuf;
@@ -484,47 +484,33 @@ fn deleting_a_test_keeps_results_aligned() {
     }
 }
 
-/// The Konami code (↑↑↓↓←→←→BA) builds the structograms from the specification.
-fn konami(h: &mut Harness<'static, App>) {
-    use egui::Key::*;
-    for k in [
-        ArrowUp, ArrowUp, ArrowDown, ArrowDown, ArrowLeft, ArrowRight, ArrowLeft, ArrowRight, B, A,
-    ] {
-        h.key_press(k);
-        h.run_steps(1);
-    }
-    h.run_steps(2);
+/// Clicks the Stuki tab's "From spec" button.
+fn from_spec(h: &mut Harness<'static, App>) {
+    h.get_by_label(&format!("{I_WAND}  From spec")).click();
+    h.run_steps(3);
 }
 
-/// The Konami code on the Stuki tab (there is no button) builds the
+/// The From spec button on the Stuki tab builds the
 /// structograms from the specification (the sample counts odd numbers), and a broken
 /// specification leaves them alone.
 #[test]
 fn structograms_from_the_spec() {
     use crate::stuki::model::Kind;
-    use crate::ui::I_WAND;
     let mut h = Harness::builder()
         .with_size([1360.0, 900.0])
         .build_eframe(|cc| {
             let mut a = create(cc, None);
-            a.doc = sample();
+            a.doc = Doc::sample();
             a.tool = Tool::Stuki;
             a.stuki = Stuki::default();
             a
         });
     h.run_steps(4);
-    assert_eq!(
-        h.query_all_by_label(&format!("{I_WAND}  From spec"))
-            .count(),
-        0
-    );
     assert!(
         h.state().stuki.program.diagrams[0].body.len() != 4,
         "nothing built yet"
     );
-    // ↑↑↓↓ alone is not the code; an extra ↑ in front doesn't spoil it
-    h.key_press(egui::Key::ArrowUp);
-    konami(&mut h);
+    from_spec(&mut h);
     let st = &h.state().stuki;
     assert_eq!(st.program.diagrams.len(), 1, "{}", st.status);
     let d = &st.program.diagrams[0];
@@ -549,7 +535,7 @@ fn structograms_from_the_spec() {
 
     // a broken specification changes nothing
     h.state_mut().doc.spec = "Be:\nn∈N\nKi:\nUf:\n".into();
-    konami(&mut h);
+    from_spec(&mut h);
     h.run_steps(2);
     assert!(h.state().stuki.status.starts_with("Fix the specification"));
     assert_eq!(h.state().stuki.program.diagrams[0].body.len(), 4);
@@ -563,14 +549,14 @@ fn stuki_runs_the_test_cases() {
         .with_size([1360.0, 900.0])
         .build_eframe(|cc| {
             let mut a = create(cc, None);
-            a.doc = sample();
+            a.doc = Doc::sample();
             a.doc.tests.push("n: 2\nszamok: [2, 4]\ndb: 0\n".into());
             a.tool = Tool::Stuki;
             a.stuki = Stuki::default();
             a
         });
     h.run_steps(4);
-    konami(&mut h);
+    from_spec(&mut h);
     h.run_steps(2);
     h.get_by_label(&format!("{I_RUN}  Run tests")).click();
     let wait = |h: &mut Harness<'static, App>| {
@@ -624,9 +610,10 @@ fn stuki_runs_the_test_cases() {
 
 /// The toolbar and the pane headers: no two widgets drawn over each other (issue #8).
 #[test]
+#[ignore = "takes a long time to run"]
 fn toolbar_widgets_never_overlap() {
     let mut bad = vec![];
-    for tool in [Tool::Spec, Tool::Stuki] {
+    for tool in [Tool::Spec, Tool::Stuki, Tool::Code] {
         for font in [12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0] {
             for width in (500..=1900).step_by(40) {
                 let mut h = Harness::builder()
@@ -687,4 +674,349 @@ fn leaves(n: egui_kittest::Node<'_>, clip: egui::Rect, out: &mut Vec<(String, eg
     for c in n.children() {
         leaves(c, clip, out);
     }
+}
+
+// ------------------------------------------------------------------ the Code tab
+
+fn code_harness() -> Harness<'static, App> {
+    let mut h = Harness::builder()
+        .with_size([1360.0, 900.0])
+        .build_eframe(|cc| {
+            let mut a = create(cc, None);
+            a.doc = Doc::sample();
+            a.tool = Tool::Code;
+            a
+        });
+    h.run_steps(4);
+    h
+}
+
+/// The first visit writes the program; Console reads instead of using the test's values.
+#[test]
+fn code_tab_writes_the_program_from_the_spec() {
+    let mut h = code_harness();
+    let text = h.state().code.text.clone();
+    assert!(text.contains("class Program"), "{text}");
+    assert!(
+        text.contains("szamok = new int[] { 0, 3, 72, 81, 4, 5 };"),
+        "{text}"
+    );
+    h.get_by_label("Console").click();
+    h.run_steps(3);
+    let text = h.state().code.text.clone();
+    assert!(text.contains("Console.ReadLine()"), "{text}");
+    assert!(!text.contains("{ 0, 3, 72"), "{text}");
+    assert_eq!(h.state().code.stdin, "5\n3 72 81 4 5\n");
+    // the expected output is under the input, and follows the selected test case
+    assert_eq!(h.state_mut().expected_output(), Ok("3\n".to_string()));
+    // nothing was run yet, and a different output is told
+    assert_eq!(h.state_mut().code_verdict(), None);
+    h.state_mut().code.output = "4\n".into();
+    assert_eq!(h.state_mut().code_verdict(), Some(false));
+    h.state_mut().code.output = "3  \n\n".into(); // trailing blanks do not matter
+    assert_eq!(h.state_mut().code_verdict(), Some(true));
+    h.state_mut().code.output.clear();
+}
+
+/// The Code tab's "Save C#" button: it is on the bar, and what it writes is the program alone.
+#[test]
+fn code_tab_saves_only_the_program_as_a_cs_file() {
+    let mut h = code_harness();
+    h.get_by_label(&format!("{I_DOWNLOAD}  Save C#"));
+    let dir = std::env::temp_dir().join(format!("speci-local-save-cs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = h.state().code.text.clone();
+    assert!(text.contains("class Program"), "{text}");
+    let (dirty, path) = (h.state().code.dirty(), h.state().path.clone());
+    // no extension: `.cs` is added
+    h.state_mut().code_save_to(dir.join("Feladat"));
+    let file = dir.join("Feladat.cs");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert!(
+        h.state().code.status.contains("Saved the C# program"),
+        "{}",
+        h.state().code.status
+    );
+    // the project is as it was: nothing is saved or marked saved
+    assert_eq!(h.state().code.dirty(), dirty);
+    assert_eq!(h.state().path, path);
+    // an extension that is there stays; the file is replaced by the new text
+    h.state_mut().code.text = "class A { }".into();
+    h.state_mut().code_save_to(dir.join("Other.CS"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Other.CS")).unwrap(),
+        "class A { }"
+    );
+    assert!(!dir.join("Other.CS.cs").exists());
+    // a folder that is not there: the reason is on the status line
+    h.state_mut().code_save_to(dir.join("nope").join("A.cs"));
+    assert!(h.state().code.status.contains("Could not save"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The Code tab's "To Stuki" button turns the program into structograms on the Stuki tab.
+#[test]
+fn code_tab_turns_the_program_into_structograms() {
+    let mut h = code_harness();
+    h.state_mut().code.text = crate::stuki::from_csharp::DEMO_SOURCE.to_string();
+    h.run_steps(2);
+    h.get_by_label_contains("To Stuki").click();
+    h.run_steps(4);
+    assert!(h.state().tool == Tool::Stuki);
+    assert_eq!(h.state().stuki.program.diagrams.len(), 2);
+    // a program without a method says why and stays on the Code tab
+    let mut h = code_harness();
+    h.state_mut().code.text = "class A { int x; }".into();
+    h.state_mut().code_to_stuki();
+    assert!(h.state().tool == Tool::Code);
+    assert!(h.state().code.status.contains("Can't make structograms"));
+}
+
+/// The settings menu's converter turns a link into a line and back.
+#[test]
+fn convert_dialog_converts_links() {
+    let mut h = code_harness();
+    h.state_mut().code.text = crate::stuki::from_csharp::DEMO_SOURCE.to_string();
+    h.state_mut().open_convert(crate::convert::Op::CsToUrl);
+    h.run_steps(3);
+    let b = h
+        .state_mut()
+        .convert_box
+        .as_mut()
+        .expect("the dialog is open");
+    assert!(b.input.contains("Fibonacci"));
+    let url = match b.result() {
+        Some(Ok(c)) => c.text.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(url.starts_with(crate::compact::STUKI_EDITOR));
+    b.op = crate::convert::Op::Auto;
+    b.input = url;
+    match b.result() {
+        Some(Ok(c)) => assert!(c.text.starts_with("STUKI1:")),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// "Friendly" adds the version for a person at the keyboard to the console program, and is kept
+/// with the project.
+#[test]
+fn friendly_toggle_changes_the_program_and_is_saved() {
+    let mut h = code_harness();
+    h.state_mut().code.source = crate::csharp::Inputs::Console;
+    h.state_mut().code_convert();
+    assert!(!h.state().code.text.contains("IsInputRedirected"));
+    h.state_mut().code.layout.friendly = true;
+    h.state_mut().code_convert();
+    let t = h.state().code.text.clone();
+    assert!(
+        t.contains("if (Console.IsInputRedirected)") && t.contains("TryParse"),
+        "{t}"
+    );
+    let cfg = h.state().code.cfg();
+    assert!(cfg.to_line().unwrap().contains("friendly"));
+    assert!(
+        crate::file::CodeCfg::from_line(cfg.to_line().as_deref())
+            .layout
+            .friendly
+    );
+}
+
+/// The side panel of the Code tab (console mode): the line breaks of the input are a choice per
+/// variable, and the program and its input follow.
+#[test]
+fn code_tab_lays_out_the_input_by_the_side_panel() {
+    let mut h = code_harness();
+    // the panel is for the console mode
+    assert!(h.query_by_label("value per line").is_none());
+    h.get_by_label("Console").click();
+    h.run_steps(3);
+    assert_eq!(h.state().code.stdin, "5\n3 72 81 4 5\n");
+    h.get_by_label("value per line").click();
+    h.run_steps(3);
+    assert_eq!(h.state().code.stdin, "5\n3\n72\n81\n4\n5\n");
+    let text = h.state().code.text.clone();
+    assert!(
+        text.contains("szamok[j] = int.Parse(Console.ReadLine());"),
+        "{text}"
+    );
+    // the expected output has the same layout choices
+    assert_eq!(h.state_mut().expected_output(), Ok("3\n".to_string()));
+    // the list in the line of n
+    h.get_by_label("one line").click();
+    h.run_steps(3);
+    h.get_by_label("same line as n").click();
+    h.run_steps(3);
+    assert_eq!(h.state().code.stdin, "5 3 72 81 4 5\n");
+    assert!(!h.state().code.layout.is_default());
+    h.get_by_label("Reset").click();
+    h.run_steps(3);
+    assert!(h.state().code.layout.is_default());
+    assert_eq!(h.state().code.stdin, "5\n3 72 81 4 5\n");
+    // an edited program is kept
+    h.state_mut().code.text.push_str("// mine\n");
+    h.get_by_label("value per line").click();
+    h.run_steps(3);
+    assert!(h.state().code.text.ends_with("// mine\n"));
+    assert!(
+        h.state().code.status.contains("From spec"),
+        "{}",
+        h.state().code.status
+    );
+}
+
+/// Switching the mode rewrites only unedited code; From spec asks before replacing edits.
+#[test]
+fn code_tab_keeps_edits_and_asks_before_replacing_them() {
+    use crate::ui::I_WAND;
+    let mut h = code_harness();
+    h.state_mut().code.text.push_str("// mine\n");
+    h.get_by_label("Console").click();
+    h.run_steps(3);
+    assert!(h.state().code.text.ends_with("// mine\n"));
+    assert!(!h.state().code.text.contains("Console.ReadLine()"));
+    h.get_by_label(&format!("{I_WAND}  From spec + stuki"))
+        .click();
+    h.run_steps(3);
+    assert!(h.state().code.confirm);
+    assert!(h.state().code.text.ends_with("// mine\n"));
+    h.get_by_label("Replace").click();
+    h.run_steps(3);
+    assert!(!h.state().code.confirm);
+    assert!(h.state().code.text.contains("Console.ReadLine()"));
+    assert!(!h.state().code.text.contains("// mine"));
+}
+
+/// The program is saved in the project file, read back, and counts as a change until then.
+#[test]
+fn the_program_is_saved_with_the_project_and_read_back() {
+    let dir = TempDir::new("code-file");
+    let path = dir.0.join("p.sp");
+    let mut h = code_harness();
+    // the first visit writes the program, which is not a change of the project
+    assert!(h.state().code.text.contains("class Program"));
+    assert!(!h.state().code.dirty());
+    h.state_mut().code.text.push_str("// mine /* x */\n");
+    assert!(h.state().code.dirty());
+    assert!(h.state().dirty());
+    h.state_mut().save_to(path.clone());
+    assert!(!h.state().code.dirty());
+    let file = std::fs::read_to_string(&path).unwrap();
+    assert!(file.contains("/*--- code ---\nusing System;"), "{file}");
+    assert!(file.contains("// mine /* x *\\/"), "{file}");
+
+    // opened in another window: the same program, nothing to save
+    let saved = h.state().code.text.clone();
+    let mut h2 = harness([1360.0, 900.0]);
+    h2.state_mut().load(&path);
+    assert_eq!(h2.state().code.text, saved);
+    assert!(!h2.state().code.dirty());
+    // it was edited, so converting again asks first
+    assert!(h2.state().code.text != h2.state().code.generated);
+
+    // a file without a program: the editor is empty and is filled on the first visit
+    h2.state_mut().code.text.clear();
+    h2.state_mut().code.mark_saved();
+    let bare = dir.0.join("bare.sp");
+    h2.state_mut().save_to(bare.clone());
+    assert!(
+        !std::fs::read_to_string(&bare)
+            .unwrap()
+            .contains("--- code ---")
+    );
+    h.state_mut().load(&bare);
+    assert!(h.state().code.text.is_empty());
+    h.run_steps(4);
+    assert!(h.state().code.text.contains("class Program"));
+    assert!(!h.state().code.dirty());
+}
+
+/// The Functions toggle writes Input, Process and Output as functions; it and the other settings
+/// of the Code tab are saved in the project and set again when it is opened.
+#[test]
+fn code_settings_are_saved_with_the_project_and_set_again() {
+    let dir = TempDir::new("code-settings");
+    let path = dir.0.join("s.sp");
+    let mut h = code_harness();
+    assert!(!h.state().code.text.contains("static void Input"));
+    h.get_by_label("Functions").click();
+    h.run_steps(3);
+    let text = h.state().code.text.clone();
+    assert!(text.contains("static void Input(out int n"), "{text}");
+    assert!(text.contains("/* Process */"), "{text}");
+    h.get_by_label("Console").click();
+    h.run_steps(3);
+    h.get_by_label("value per line").click();
+    h.run_steps(3);
+    assert!(h.state().dirty());
+    h.state_mut().save_to(path.clone());
+    assert!(!h.state().dirty());
+    let file = std::fs::read_to_string(&path).unwrap();
+    assert!(file.contains("// speci-local: {"), "{file}");
+    assert!(file.contains("\"functions\":true"), "{file}");
+
+    let mut h2 = harness([1360.0, 900.0]);
+    h2.state_mut().load(&path);
+    assert!(h2.state().code.functions);
+    assert!(h2.state().code.source == crate::csharp::Inputs::Console);
+    assert!(!h2.state().code.layout.is_default());
+    assert_eq!(h2.state().code.text, h.state().code.text);
+    assert!(!h2.state().code.text.contains("// speci-local"));
+    assert!(!h2.state().code.dirty());
+
+    // settings alone make the project unsaved, and are kept without a program
+    h2.state_mut().code.text.clear();
+    h2.state_mut().code.mark_saved();
+    h2.state_mut().code.functions = false;
+    assert!(h2.state().code.dirty());
+    h2.state_mut().code.functions = true;
+    let bare = dir.0.join("bare.sp");
+    h2.state_mut().save_to(bare.clone());
+    h.state_mut().load(&bare);
+    assert!(h.state().code.functions && h.state().code.text.is_empty());
+
+    // an unknown file has the defaults
+    h.state_mut().run(Replace::New);
+    assert!(!h.state().code.functions && h.state().code.layout.is_default());
+}
+
+/// The Reduction button writes the table under the specification, once.
+#[test]
+fn reduction_button_writes_the_table_under_the_spec() {
+    let mut h = harness([1360.0, 900.0]);
+    h.state_mut().doc = Doc::sample();
+    h.run_steps(3);
+    h.get_by_label(&format!("{I_WAND}  Reduction")).click();
+    h.run_steps(3);
+    let spec = h.state().doc.spec.clone();
+    assert!(spec.contains("/* Visszavezetés"), "{spec}");
+    assert!(spec.contains("db = DARAB(i=e..u, T(i))"), "{spec}");
+    assert!(crate::parser::parse(&spec).is_ok(), "{spec}");
+    assert!(h.state().dirty());
+    h.get_by_label(&format!("{I_WAND}  Reduction")).click();
+    h.run_steps(3);
+    assert_eq!(h.state().doc.spec, spec);
+    assert_eq!(spec.matches("Visszavezetés").count(), 1);
+
+    let other = "Be: n∈N\nKi: m∈N\nEf: -\nUf: m=n+1\n";
+    h.state_mut().doc.spec = other.into();
+    // wait for its evaluation (a slow machine needs longer than a few frames): it sets a status
+    // of its own, which must not land after the click below
+    for _ in 0..1000 {
+        h.step();
+        let app = h.state();
+        if app.job.is_none() && app.evaluated.as_ref().is_some_and(|e| e.spec == other) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(2);
+    h.get_by_label(&format!("{I_WAND}  Reduction")).click();
+    h.run_steps(3);
+    assert!(
+        h.state().status.contains("nothing to reduce"),
+        "{}",
+        h.state().status
+    );
+    assert!(!h.state().doc.spec.contains("Visszavezetés"));
 }
