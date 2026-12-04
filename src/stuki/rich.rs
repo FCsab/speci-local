@@ -82,14 +82,6 @@ impl Rich {
         }
     }
 
-    /// `styles` padded / cut to the text length (after an edit, before [`Rich::edited`] runs).
-    pub fn styles_for(&self, text: &str) -> Vec<Style> {
-        let n = text.chars().count();
-        let mut s = self.styles.clone();
-        s.resize(n, Style::default());
-        s
-    }
-
     /// The text was changed from `old` (by typing): keep the colors of the untouched parts, and give
     /// typed characters the color of the character before them, as a browser does.
     pub fn edited(&mut self, old: &str) {

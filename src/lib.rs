@@ -17,6 +17,7 @@ pub mod edit;
 #[cfg(feature = "gui")]
 mod editor;
 pub mod eval;
+pub mod evaluate;
 pub mod file;
 pub mod highlight;
 pub mod ioplan;
@@ -26,9 +27,11 @@ pub mod platform;
 pub mod reduction;
 mod runner;
 pub mod stuki;
+pub mod task;
 #[cfg(feature = "gui")]
 mod ui;
 pub mod vim;
 
+pub use compact::b64_standard;
 pub use parser::parse;
 pub use runner::{Outcome, run_and_trace, run_test, run_test_with, scaffold, trace_test};

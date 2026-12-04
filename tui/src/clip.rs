@@ -4,25 +4,6 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-fn b64(data: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let n = c
-            .iter()
-            .enumerate()
-            .fold(0u32, |a, (i, b)| a | u32::from(*b) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= c.len() {
-                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 const COPY: &[&[&str]] = &[
     &["wl-copy"],
     &["xclip", "-selection", "clipboard", "-in"],
@@ -71,7 +52,10 @@ pub fn osc52(text: &str) {
     if text.len() > 100_000 {
         return;
     }
-    let seq = format!("\x1b]52;c;{}\x07", b64(text.as_bytes()));
+    let seq = format!(
+        "\x1b]52;c;{}\x07",
+        speci_local::b64_standard(text.as_bytes())
+    );
     let seq = if std::env::var_os("TMUX").is_some() {
         format!("\x1bPtmux;{}\x1b\\", seq.replace('\x1b', "\x1b\x1b"))
     } else {
@@ -95,14 +79,4 @@ pub fn paste() -> Option<String> {
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn base64_is_standard() {
-        assert_eq!(super::b64(b"Man"), "TWFu");
-        assert_eq!(super::b64(b"Ma"), "TWE=");
-        assert_eq!(super::b64(b"M"), "TQ==");
-    }
 }

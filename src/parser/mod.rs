@@ -10,8 +10,8 @@ mod lexer;
 pub use lexer::closing_quotes;
 
 pub use ast::{
-    BUILTINS, BinOp, Decl, Expr, ExprKind, Func, MACROS, MAX_DEPTH, Role, Spec, Type, line_col,
-    macro_alias, vars_in,
+    BUILTINS, BinOp, Decl, Expr, ExprKind, Func, MACROS, MAX_DEPTH, Role, Spec, Type, conjuncts,
+    line_col, macro_alias, vars_in,
 };
 
 use crate::diag::Diagnostic;

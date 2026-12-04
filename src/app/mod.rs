@@ -78,14 +78,6 @@ enum View {
     StepList,
 }
 
-fn sample() -> Doc {
-    Doc {
-        title: "Páratlan számok".into(),
-        spec: "Be:\nn∈N,\nszamok∈N[1..n]\n\nKi:\ndb∈N\n\nEf:\n-\n\nUf:\ndb=DARAB(i=1..n, szamok[i] mod 2 = 1)\n".into(),
-        tests: vec!["n: 5\nszamok: [3, 72, 81, 4, 5]\ndb: 3\n".into()],
-    }
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct App {
@@ -176,7 +168,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        let doc = sample();
+        let doc = Doc::sample();
         App {
             saved: doc.clone(),
             doc,
@@ -362,7 +354,7 @@ impl App {
 
     /// Auto-evaluation: wait until typing pauses, then run in the background.
     fn auto_evaluate(&mut self, ctx: &egui::Context, now: f64) {
-        let h = job::doc_hash(&self.doc);
+        let h = self.doc.content_hash();
         if h != self.last_change.0 {
             self.last_change = (h, now);
         }

@@ -121,6 +121,22 @@ pub fn expand_alias(t: &mut Vec<char>, p: &mut usize) -> bool {
     true
 }
 
+/// The `=` just typed (before `*p`) joins a `<`, `>` or `!` in front of it into `≤`, `≥` or `≠`.
+pub fn join_equals(t: &mut Vec<char>, p: &mut usize) {
+    if *p < 2 {
+        return;
+    }
+    let joined = match t[*p - 2] {
+        '<' => '≤',
+        '>' => '≥',
+        '!' => '≠',
+        _ => return,
+    };
+    t[*p - 2] = joined;
+    t.remove(*p - 1);
+    *p -= 1;
+}
+
 pub fn digraph(a: char, b: char) -> Option<char> {
     const T: &[(&str, char)] = &[
         ("(-", '∈'),
@@ -341,18 +357,8 @@ impl Editor {
         }
         self.t.insert(self.p, c);
         self.p += 1;
-        if self.lang == Lang::Spec && c == '=' && self.p >= 2 {
-            let m = match self.t[self.p - 2] {
-                '<' => Some('≤'),
-                '>' => Some('≥'),
-                '!' => Some('≠'),
-                _ => None,
-            };
-            if let Some(m) = m {
-                self.t[self.p - 2] = m;
-                self.t.remove(self.p - 1);
-                self.p -= 1;
-            }
+        if self.lang == Lang::Spec && c == '=' {
+            join_equals(&mut self.t, &mut self.p);
         }
         self.bump();
     }

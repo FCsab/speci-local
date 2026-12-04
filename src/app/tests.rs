@@ -500,7 +500,7 @@ fn structograms_from_the_spec() {
         .with_size([1360.0, 900.0])
         .build_eframe(|cc| {
             let mut a = create(cc, None);
-            a.doc = sample();
+            a.doc = Doc::sample();
             a.tool = Tool::Stuki;
             a.stuki = Stuki::default();
             a
@@ -549,7 +549,7 @@ fn stuki_runs_the_test_cases() {
         .with_size([1360.0, 900.0])
         .build_eframe(|cc| {
             let mut a = create(cc, None);
-            a.doc = sample();
+            a.doc = Doc::sample();
             a.doc.tests.push("n: 2\nszamok: [2, 4]\ndb: 0\n".into());
             a.tool = Tool::Stuki;
             a.stuki = Stuki::default();
@@ -683,7 +683,7 @@ fn code_harness() -> Harness<'static, App> {
         .with_size([1360.0, 900.0])
         .build_eframe(|cc| {
             let mut a = create(cc, None);
-            a.doc = sample();
+            a.doc = Doc::sample();
             a.tool = Tool::Code;
             a
         });
@@ -984,7 +984,7 @@ fn code_settings_are_saved_with_the_project_and_set_again() {
 #[test]
 fn reduction_button_writes_the_table_under_the_spec() {
     let mut h = harness([1360.0, 900.0]);
-    h.state_mut().doc = sample();
+    h.state_mut().doc = Doc::sample();
     h.run_steps(3);
     h.get_by_label(&format!("{I_WAND}  Reduction")).click();
     h.run_steps(3);

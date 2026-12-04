@@ -6,26 +6,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use speci_local::stuki::format;
 use speci_local::stuki::model::{Diagram, Kind, Node, Place, Program, Tag, TextKey, fresh_id};
 use speci_local::stuki::rich::Rich;
-use speci_local::stuki::run::{Verdict, run_tests};
+use speci_local::stuki::run::{Verdict, check};
+use speci_local::task::{Poll, Task};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 
 const UNDO_LIMIT: usize = 200;
 
 pub type Checks = Result<Vec<Verdict>, String>;
-
-struct Job {
-    cancel: Arc<AtomicBool>,
-    rx: mpsc::Receiver<Checks>,
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
 
 pub struct Edit {
     pub target: Focus,
@@ -60,7 +48,7 @@ pub struct Stuki {
     pub status: String,
     pub checks: Option<Checks>,
     checks_of: u64,
-    job: Option<Job>,
+    job: Option<Task<Checks>>,
     pub shown_test: usize,
     /// What the last draw showed, for scrolling and navigation.
     pub order: Vec<Focus>,
@@ -294,43 +282,23 @@ impl Stuki {
             return;
         }
         self.checks_of = of;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::channel();
         let (program, spec, tests) = (self.program.clone(), spec.to_string(), tests.to_vec());
-        let c = cancel.clone();
-        let spawned = std::thread::Builder::new()
-            .stack_size(speci_local::eval::EVAL_STACK)
-            .spawn(move || {
-                let out: Checks = match speci_local::parse(&spec) {
-                    Ok(s) => Ok(run_tests(&program, &s, &tests, &c)),
-                    Err(d) => Err(match d.first() {
-                        Some(d) if d.line > 0 => {
-                            format!("Fix the specification first (line {}: {})", d.line, d.title)
-                        }
-                        Some(d) => format!("Fix the specification first ({})", d.title),
-                        None => "Fix the specification first".into(),
-                    }),
-                };
-                if !c.load(Ordering::Relaxed) {
-                    let _ = tx.send(out);
-                }
-            });
-        if spawned.is_ok() {
-            self.job = Some(Job { cancel, rx });
+        if let Ok(task) = Task::spawn(move |cancel| check(&program, &spec, &tests, cancel)) {
+            self.job = Some(task);
         }
     }
 
     /// Pick up a finished run. True when something changed.
     pub fn poll(&mut self) -> bool {
         let Some(j) = &self.job else { return false };
-        match j.rx.try_recv() {
-            Ok(r) => {
+        match j.poll() {
+            Poll::Ready(r) => {
                 self.checks = Some(r);
                 self.job = None;
                 true
             }
-            Err(mpsc::TryRecvError::Empty) => false,
-            Err(_) => {
+            Poll::Pending => false,
+            Poll::Crashed => {
                 self.job = None;
                 false
             }

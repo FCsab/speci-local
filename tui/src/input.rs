@@ -1,7 +1,7 @@
 //! A one-line text input with emacs-ish editing keys, used by the command line, the search
 //! prompt, the file name field and the structogram text editor.
 
-use crate::editor::{digraph, expand_alias};
+use crate::editor::{digraph, expand_alias, join_equals};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,18 +66,8 @@ impl Input {
         }
         self.t.insert(self.p, c);
         self.p += 1;
-        if self.symbols && c == '=' && self.p >= 2 {
-            let m = match self.t[self.p - 2] {
-                '<' => Some('≤'),
-                '>' => Some('≥'),
-                '!' => Some('≠'),
-                _ => None,
-            };
-            if let Some(m) = m {
-                self.t[self.p - 2] = m;
-                self.t.remove(self.p - 1);
-                self.p -= 1;
-            }
+        if self.symbols && c == '=' {
+            join_equals(&mut self.t, &mut self.p);
         }
     }
 

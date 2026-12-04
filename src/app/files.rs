@@ -4,22 +4,14 @@
 use super::{App, Replace, Tab, Tool};
 use crate::editor::Completion;
 use crate::file::{
-    Doc, Project, code_of, code_settings_of, from_clipboard, from_project, from_sp, to_compact,
-    to_project_with,
+    Doc, Project, code_of, code_settings_of, from_clipboard, from_project, from_sp, renamed_path,
+    to_compact, to_project_with,
 };
 use crate::platform::{self, FileKind};
 use crate::stuki::{self, model::Program};
 use crate::ui;
 use eframe::egui;
 use std::path::{Path, PathBuf};
-
-fn blank() -> Doc {
-    Doc {
-        title: String::new(),
-        spec: "Be:\n\nKi:\n\nEf:\n-\n\nUf:\n".into(),
-        tests: vec![String::new()],
-    }
-}
 
 impl App {
     /// Unsaved changes anywhere in the project: specification, test cases or structograms.
@@ -62,7 +54,7 @@ impl App {
     pub(super) fn run(&mut self, action: Replace) {
         match action {
             Replace::New => {
-                self.reset_doc(blank(), None);
+                self.reset_doc(Doc::blank(), None);
                 self.stuki.reset(Program::default(), true);
                 self.reset_code(None, None);
                 self.tab = Tab::Spec;
@@ -160,7 +152,7 @@ impl App {
     pub(super) fn save(&mut self, as_new: bool) {
         if let (Some(p), false) = (&self.path, as_new) {
             let old = p.clone();
-            let Some(new) = self.renamed(&old) else {
+            let Some(new) = renamed_path(&self.saved, &self.doc, &old) else {
                 return self.save_to(old);
             };
             self.save_to(new.clone());
@@ -185,17 +177,6 @@ impl App {
 
     /// The file's new path when the task was renamed since the last save and the file was
     /// named after it. Another file's name is never taken.
-    fn renamed(&self, path: &Path) -> Option<PathBuf> {
-        let named = |title: &str| ui::file_stem(title, "specification");
-        let (was, now) = (named(&self.saved.title), named(&self.doc.title));
-        if was == now || path.file_stem()? != was.as_str() {
-            return None;
-        }
-        let ext = path.extension()?.to_string_lossy();
-        let new = path.with_file_name(format!("{now}.{ext}"));
-        (!new.exists()).then_some(new)
-    }
-
     /// Write the whole project (specification, test cases and structograms) into one `.sp` file.
     pub(super) fn save_to(&mut self, path: PathBuf) {
         let path = FileKind::Spec.with_ext(path);

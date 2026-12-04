@@ -53,17 +53,6 @@ pub(super) fn while_loop(cond: impl AsRef<str>, body: Vec<Node>) -> Node {
     })
 }
 
-pub(super) fn conjuncts(e: &Expr) -> Vec<&Expr> {
-    match &*e.kind {
-        ExprKind::Bin(BinOp::And, a, b) => {
-            let mut v = conjuncts(a);
-            v.extend(conjuncts(b));
-            v
-        }
-        _ => vec![e],
-    }
-}
-
 /// Needs no parentheses after `nem` or inside a longer expression.
 pub(super) fn atomic(e: &Expr) -> bool {
     matches!(
@@ -234,28 +223,6 @@ pub(super) fn renamed(
             .into_iter()
             .for_each(|c| renamed(c, renames, hidden, out)),
     }
-}
-
-const NEGATED: [(&str, &str); 4] = [("<", ">="), (">", "<="), ("=", "!="), ("|", "∤")];
-
-pub(super) fn negated(op: &str) -> Option<&'static str> {
-    NEGATED.iter().find_map(|&(a, b)| match op {
-        _ if op == a => Some(b),
-        _ if op == b => Some(a),
-        _ => None,
-    })
-}
-
-pub(super) fn mirrored(op: &str) -> Option<&'static str> {
-    Some(match op {
-        "<" => ">",
-        ">" => "<",
-        "<=" => ">=",
-        ">=" => "<=",
-        "=" => "=",
-        "!=" => "!=",
-        _ => return None,
-    })
 }
 
 /// `=` with a target on one side: (target, value).

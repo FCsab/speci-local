@@ -208,18 +208,7 @@ impl Gen<'_> {
 
     /// `c` and `nem c` (either way round).
     pub(super) fn opposite(&self, a: &Expr, b: &Expr) -> bool {
-        match (&*a.kind, &*b.kind) {
-            (ExprKind::Not(x), _) if self.text(x) == self.text(b) => true,
-            (_, ExprKind::Not(y)) if self.text(a) == self.text(y) => true,
-            (ExprKind::Cmp(v, p), ExprKind::Cmp(u, q)) if v.len() == 2 && u.len() == 2 => {
-                let same = |x: &Expr, y: &Expr| self.text(x) == self.text(y);
-                let straight = same(&v[0], &u[0]) && same(&v[1], &u[1]);
-                let swapped = same(&v[0], &u[1]) && same(&v[1], &u[0]);
-                straight && negated(p[0]) == Some(q[0])
-                    || swapped && mirrored(p[0]).and_then(negated) == Some(q[0])
-            }
-            _ => false,
-        }
+        crate::stuki::merge::opposite_by(a, b, |x, y| self.text(x) == self.text(y))
     }
 
     pub(super) fn multiway(&mut self, arms: &[(&Expr, &Expr)], out: &mut Vec<Node>) {

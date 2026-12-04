@@ -13,7 +13,7 @@
 use super::model::{Case, Diagram, Kind, Node, Program, fresh_id};
 use super::rich::Rich;
 use crate::eval::result_names;
-use crate::parser::{BinOp, Expr, ExprKind, Role, Spec, Type, macro_alias, vars_in};
+use crate::parser::{BinOp, Expr, ExprKind, Role, Spec, Type, conjuncts, macro_alias, vars_in};
 use std::collections::HashSet;
 
 mod helpers;

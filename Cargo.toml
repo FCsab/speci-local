@@ -150,6 +150,8 @@ strip = true
 # slower to build (minutes), about 5 MB smaller
 lto = "fat"
 codegen-units = 1
+# no unwinding tables or landing pads (nothing here catches a panic)
+panic = "abort"
 
 # the libraries are optimized for size; the app's own code (the evaluator) stays at full speed
 [profile.release.package."*"]

@@ -31,12 +31,54 @@
 use crate::compact;
 use crate::stuki::{format as stuki_format, model::Program};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct Doc {
     pub title: String,
     pub spec: String,
     pub tests: Vec<String>,
+}
+
+impl Doc {
+    /// The example the apps open with.
+    pub fn sample() -> Self {
+        Self {
+            title: "Páratlan számok".into(),
+            spec: "Be:\nn∈N,\nszamok∈N[1..n]\n\nKi:\ndb∈N\n\nEf:\n-\n\nUf:\ndb=DARAB(i=1..n, szamok[i] mod 2 = 1)\n".into(),
+            tests: vec!["n: 5\nszamok: [3, 72, 81, 4, 5]\ndb: 3\n".into()],
+        }
+    }
+
+    /// A new, empty specification.
+    pub fn blank() -> Self {
+        Self {
+            title: String::new(),
+            spec: "Be:\n\nKi:\n\nEf:\n-\n\nUf:\n".into(),
+            tests: vec![String::new()],
+        }
+    }
+
+    /// Changes with the specification and the test cases (not the title): to notice edits.
+    pub fn content_hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (&self.spec, &self.tests).hash(&mut h);
+        h.finish()
+    }
+}
+
+/// Where the file at `path` moves to when only the title changed, if its name followed the
+/// title and nothing is in the way.
+pub fn renamed_path(saved: &Doc, doc: &Doc, path: &Path) -> Option<PathBuf> {
+    let named = |title: &str| file_stem(title, "specification");
+    let (was, now) = (named(&saved.title), named(&doc.title));
+    if was == now || path.file_stem()? != was.as_str() {
+        return None;
+    }
+    let ext = path.extension()?.to_string_lossy();
+    let new = path.with_file_name(format!("{now}.{ext}"));
+    (!new.exists()).then_some(new)
 }
 
 /// A whole project: the specification with its test cases, and the structograms.

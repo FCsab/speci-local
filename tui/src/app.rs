@@ -18,21 +18,19 @@ use speci_local::convert::Op;
 use speci_local::csharp::Inputs;
 use speci_local::diag::{Diagnostic, Pane as DiagPane};
 use speci_local::eval::Trace;
+use speci_local::evaluate::{Evaluation, evaluate_doc, known_outcomes};
 use speci_local::file::{
-    Doc, code_of, code_settings_of, file_stem, from_clipboard, from_project, from_sp, to_compact,
-    to_project_with,
+    Doc, code_of, code_settings_of, file_stem, from_clipboard, from_project, from_sp, renamed_path,
+    to_compact, to_project_with,
 };
-use speci_local::parser::Spec;
 use speci_local::reduction;
 use speci_local::stuki::format as stformat;
 use speci_local::stuki::from_spec;
 use speci_local::stuki::model::Program;
+use speci_local::task::{Poll, Task};
 use speci_local::vim::Vim;
-use speci_local::{Outcome, parse, run_and_trace, run_test_with, scaffold, trace_test};
-use std::hash::{Hash, Hasher};
+use speci_local::{Outcome, parse, scaffold};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 const AUTO_DELAY: Duration = Duration::from_millis(300);
@@ -97,72 +95,9 @@ pub enum Overlay {
     Convert(Option<Op>),
 }
 
-struct EvalResult {
-    outcomes: Result<Vec<Outcome>, Vec<Diagnostic>>,
-    trace: Option<Trace>,
-}
-
 struct Job {
-    cancel: Arc<AtomicBool>,
-    rx: mpsc::Receiver<EvalResult>,
+    task: Task<Evaluation>,
     doc: Doc,
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-
-fn run_all(
-    spec: &Spec,
-    tests: &[String],
-    traced: usize,
-    known: &[(String, Outcome)],
-    cancel: &AtomicBool,
-) -> (Vec<Outcome>, Option<Trace>) {
-    let mut trace = None;
-    let outcomes = tests
-        .iter()
-        .enumerate()
-        .map(|(i, t)| match known.iter().find(|(text, _)| text == t) {
-            Some((_, o)) => {
-                if i == traced {
-                    trace = trace_test(spec, t, cancel);
-                }
-                o.clone()
-            }
-            None if i == traced => {
-                let (o, steps) = run_and_trace(spec, t, cancel);
-                trace = steps;
-                o
-            }
-            None => run_test_with(spec, t, cancel),
-        })
-        .collect();
-    (outcomes, trace)
-}
-
-pub fn doc_hash(d: &Doc) -> u64 {
-    let mut h = std::hash::DefaultHasher::new();
-    (&d.spec, &d.tests).hash(&mut h);
-    h.finish()
-}
-
-pub fn sample() -> Doc {
-    Doc {
-        title: "Páratlan számok".into(),
-        spec: "Be:\nn∈N,\nszamok∈N[1..n]\n\nKi:\ndb∈N\n\nEf:\n-\n\nUf:\ndb=DARAB(i=1..n, szamok[i] mod 2 = 1)\n".into(),
-        tests: vec!["n: 5\nszamok: [3, 72, 81, 4, 5]\ndb: 3\n".into()],
-    }
-}
-
-fn blank() -> Doc {
-    Doc {
-        title: String::new(),
-        spec: "Be:\n\nKi:\n\nEf:\n-\n\nUf:\n".into(),
-        tests: vec![String::new()],
-    }
 }
 
 pub struct App {
@@ -212,7 +147,7 @@ pub struct App {
 
 impl App {
     pub fn new(dark: bool) -> Self {
-        let doc = sample();
+        let doc = Doc::sample();
         let mut a = Self {
             saved: doc.clone(),
             spec_ed: Editor::new(Lang::Spec, 1, &doc.spec),
@@ -395,44 +330,21 @@ impl App {
 
     // ------------------------------------------------------------ evaluation
 
-    fn known(&self, spec: &str) -> Vec<(String, Outcome)> {
-        match &self.evaluated {
-            Some(ev) if ev.spec == spec && self.spec_diags.is_empty() => ev
-                .tests
-                .iter()
-                .zip(&self.results)
-                .filter_map(|(t, o)| Some((t.clone(), o.clone()?)))
-                .collect(),
-            _ => vec![],
-        }
-    }
-
     pub fn evaluate(&mut self) {
         self.sync();
         let doc = self.doc.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::channel();
-        let (d, c) = (doc.clone(), cancel.clone());
-        let known = self.known(&doc.spec);
+        let known = known_outcomes(
+            self.evaluated.as_ref(),
+            &doc.spec,
+            self.spec_diags.is_empty(),
+            &self.results,
+        );
         let test = self.current;
         self.traced_test = test;
-        let spawned = std::thread::Builder::new()
-            .stack_size(speci_local::eval::EVAL_STACK)
-            .spawn(move || {
-                let (outcomes, trace) = match parse(&d.spec) {
-                    Err(diags) => (Err(diags), None),
-                    Ok(spec) => {
-                        let (o, t) = run_all(&spec, &d.tests, test, &known, &c);
-                        (Ok(o), t)
-                    }
-                };
-                if !c.load(Ordering::Relaxed) {
-                    let _ = tx.send(EvalResult { outcomes, trace });
-                }
-            });
-        self.submitted = doc_hash(&doc);
-        match spawned {
-            Ok(_) => self.job = Some(Job { cancel, rx, doc }),
+        self.submitted = doc.content_hash();
+        let d = doc.clone();
+        match Task::spawn(move |cancel| evaluate_doc(&d, &known, test, cancel)) {
+            Ok(task) => self.job = Some(Job { task, doc }),
             Err(e) => self.say(format!("Could not start the evaluation: {e}")),
         }
     }
@@ -443,7 +355,7 @@ impl App {
 
     pub fn tick(&mut self) {
         self.sync();
-        let h = doc_hash(&self.doc);
+        let h = self.doc.content_hash();
         if h != self.last_change.0 {
             self.last_change = (h, Instant::now());
         }
@@ -472,42 +384,33 @@ impl App {
     }
 
     pub fn wants_tick(&self) -> bool {
-        let h = doc_hash(&self.doc);
+        let h = self.doc.content_hash();
         self.running() || (h != self.submitted && (self.auto || self.submitted == 0))
     }
 
     fn poll_job(&mut self) {
         let Some(job) = &self.job else { return };
-        let r = match job.rx.try_recv() {
-            Ok(r) => r,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
+        let r = match job.task.poll() {
+            Poll::Pending => return,
+            Poll::Crashed => {
                 self.say("The evaluation crashed (this is a bug in speci-local)");
                 self.job = None;
                 return;
             }
+            Poll::Ready(r) => r,
         };
         let Some(job) = self.job.take() else { return };
-        self.trace = r.trace;
+        let settled = r.settle(job.doc.tests.len());
+        self.trace = settled.trace;
         self.step = self.step.min(
             self.trace
                 .as_ref()
                 .map_or(0, |t| t.steps.len().saturating_sub(1)),
         );
-        match r.outcomes {
-            Err(d) => {
-                self.spec_diags = d;
-                self.results = vec![None; job.doc.tests.len()];
-                self.say("The specification has errors");
-            }
-            Ok(o) => {
-                self.spec_diags.clear();
-                let ok = o.iter().filter(|o| o.pass).count();
-                self.say(format!("{ok} of {} test case(s) passed", o.len()));
-                self.results = o.into_iter().map(Some).collect();
-            }
-        }
-        self.evaluated = Some(job.doc.clone());
+        self.spec_diags = settled.diags;
+        self.results = settled.results;
+        self.say(settled.status);
+        self.evaluated = Some(job.doc);
     }
 
     /// Tint the lines the last evaluation complained about (only while the text is unchanged).
@@ -588,7 +491,7 @@ impl App {
             Pending::Quit => self.quit = true,
             Pending::New => match self.tool {
                 Tool::Spec | Tool::Code => {
-                    self.reset_doc(blank(), None);
+                    self.reset_doc(Doc::blank(), None);
                     self.set_focus(Pane::Spec);
                 }
                 Tool::Stuki => {
@@ -707,23 +610,12 @@ impl App {
         self.request(Pending::Load(path));
     }
 
-    fn renamed(&self, path: &Path) -> Option<PathBuf> {
-        let named = |t: &str| file_stem(t, "specification");
-        let (was, now) = (named(&self.saved.title), named(&self.doc.title));
-        if was == now || path.file_stem()? != was.as_str() {
-            return None;
-        }
-        let ext = path.extension()?.to_string_lossy();
-        let new = path.with_file_name(format!("{now}.{ext}"));
-        (!new.exists()).then_some(new)
-    }
-
     pub fn save(&mut self, as_new: bool) {
         match self.tool {
             Tool::Spec | Tool::Code => {
                 if let (Some(p), false) = (self.path.clone(), as_new) {
                     self.sync();
-                    match self.renamed(&p) {
+                    match renamed_path(&self.saved, &self.doc, &p) {
                         Some(new) => {
                             self.save_spec_to(new.clone());
                             if self.path.as_ref() == Some(&new) {

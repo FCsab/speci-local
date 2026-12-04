@@ -266,6 +266,22 @@ pub(super) fn walk<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
     }
 }
 
+/// The parts of `a ∧ b ∧ …`, left to right (just `e` when it is no conjunction).
+pub fn conjuncts(e: &Expr) -> Vec<&Expr> {
+    fn go<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+        match &*e.kind {
+            ExprKind::Bin(BinOp::And, a, b) => {
+                go(a, out);
+                go(b, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    let mut parts = Vec::new();
+    go(e, &mut parts);
+    parts
+}
+
 /// Variable names mentioned anywhere in an expression (for explaining failures).
 pub fn vars_in(e: &Expr) -> Vec<String> {
     let mut v = Vec::new();

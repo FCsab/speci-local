@@ -51,14 +51,7 @@ pub fn same_cond(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
-const NEGATED: [(&str, &str); 6] = [
-    ("<", ">="),
-    (">", "<="),
-    ("=", "!="),
-    ("|", "∤"),
-    ("<=", ">"),
-    (">=", "<"),
-];
+const NEGATED: [(&str, &str); 4] = [("<", ">="), (">", "<="), ("=", "!="), ("|", "∤")];
 
 fn negated(op: &str) -> Option<&'static str> {
     NEGATED.iter().find_map(|&(a, b)| match op {
@@ -80,23 +73,29 @@ fn mirrored(op: &str) -> Option<&'static str> {
     })
 }
 
-/// `c` and `nem c` (either way round), or `x<y` and `x≥y`.
-pub fn opposite_cond(a: &str, b: &str) -> bool {
-    let (Some(ea), Some(eb)) = (parsed(a), parsed(b)) else {
-        return false;
-    };
-    let at = |s: &str, e: &Expr| norm(&s[e.start..e.end]);
-    match (&*ea.kind, &*eb.kind) {
-        (ExprKind::Not(x), _) if at(a, x) == norm(b) => true,
-        (_, ExprKind::Not(y)) if at(b, y) == norm(a) => true,
+/// `c` and `nem c` (either way round), or `x<y` and `x≥y`. `same(x, y)` says whether `x` (from
+/// `a`) and `y` (from `b`) are the same expression, so each caller decides how to compare them.
+pub(super) fn opposite_by(a: &Expr, b: &Expr, same: impl Fn(&Expr, &Expr) -> bool) -> bool {
+    match (&*a.kind, &*b.kind) {
+        (ExprKind::Not(x), _) if same(x, b) => true,
+        (_, ExprKind::Not(y)) if same(a, y) => true,
         (ExprKind::Cmp(v, p), ExprKind::Cmp(u, q)) if v.len() == 2 && u.len() == 2 => {
-            let straight = at(a, &v[0]) == at(b, &u[0]) && at(a, &v[1]) == at(b, &u[1]);
-            let swapped = at(a, &v[0]) == at(b, &u[1]) && at(a, &v[1]) == at(b, &u[0]);
+            let straight = same(&v[0], &u[0]) && same(&v[1], &u[1]);
+            let swapped = same(&v[0], &u[1]) && same(&v[1], &u[0]);
             straight && negated(p[0]) == Some(q[0])
                 || swapped && mirrored(p[0]).and_then(negated) == Some(q[0])
         }
         _ => false,
     }
+}
+
+pub fn opposite_cond(a: &str, b: &str) -> bool {
+    let (Some(ea), Some(eb)) = (parsed(a), parsed(b)) else {
+        return false;
+    };
+    opposite_by(&ea, &eb, |x, y| {
+        norm(&a[x.start..x.end]) == norm(&b[y.start..y.end])
+    })
 }
 
 /// The relation of two conditions, if there is one.

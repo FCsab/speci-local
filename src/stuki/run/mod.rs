@@ -279,3 +279,23 @@ pub fn run_tests(
         Err(v) => vec![v; tests.len()],
     }
 }
+
+/// Parse `spec`, then run the structograms on `tests`. `Err` says what is wrong with the
+/// specification.
+pub fn check(
+    program: &Program,
+    spec: &str,
+    tests: &[String],
+    cancel: &AtomicBool,
+) -> Result<Vec<Verdict>, String> {
+    match crate::parse(spec) {
+        Ok(spec) => Ok(run_tests(program, &spec, tests, cancel)),
+        Err(diags) => Err(match diags.first() {
+            Some(d) if d.line > 0 => {
+                format!("Fix the specification first (line {}: {})", d.line, d.title)
+            }
+            Some(d) => format!("Fix the specification first ({})", d.title),
+            None => "Fix the specification first".into(),
+        }),
+    }
+}
