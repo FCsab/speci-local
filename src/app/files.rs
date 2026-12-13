@@ -260,11 +260,7 @@ impl App {
         let spec = match crate::parser::parse(&self.doc.spec) {
             Ok(s) => s,
             Err(d) => {
-                let at = match d.first() {
-                    Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
-                    Some(d) => format!(" ({})", d.title),
-                    None => String::new(),
-                };
+                let at = crate::diag::at(&d);
                 self.stuki.status =
                     format!("Fix the specification on the Specification tab first{at}");
                 return;

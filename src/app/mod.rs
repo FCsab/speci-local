@@ -16,6 +16,7 @@ mod tests;
 mod theme;
 mod toolbar;
 mod update;
+mod vimnav;
 
 #[cfg(target_os = "android")]
 pub use launch::run_android;
@@ -94,6 +95,9 @@ struct App {
     auto: bool,
     /// Vim keybindings in the code editors.
     vim: bool,
+    /// The first key of a Vim key pair outside the editors (`g`, `[`, `]`), see `vimnav`.
+    #[serde(skip)]
+    vim_pending: Option<char>,
     /// The release the user chose to skip in the update dialog.
     skipped_version: String,
     /// "Don't show again" in the update dialog.
@@ -180,6 +184,7 @@ impl Default for App {
             path: None,
             auto: true,
             vim: false,
+            vim_pending: None,
             skipped_version: String::new(),
             no_update_check: false,
             menu_asked: false,
@@ -276,6 +281,7 @@ impl eframe::App for App {
         self.sync_window(&ctx);
 
         let keys = Keys::take(&ctx);
+        self.vim_keys(&ctx);
         if keys.run && self.tool == Tool::Spec {
             self.evaluate(now);
         }

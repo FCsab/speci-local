@@ -677,14 +677,17 @@ fn the_console_mode_has_the_input_and_the_expected_output() {
     for w in ["2 Console input", "Expected output (test 1)", "console"] {
         assert!(s.contains(w), "missing {w}\n{s}");
     }
-    // Tab goes program → input → output → program
+    // Tab goes program → input → output → lines → program
     assert_eq!(a.code.focus, crate::code::CodePane::Editor);
-    keys(&mut a, "<Tab>");
-    assert_eq!(a.code.focus, crate::code::CodePane::Input);
-    keys(&mut a, "<Tab>");
-    assert_eq!(a.code.focus, crate::code::CodePane::Output);
-    keys(&mut a, "<Tab>");
-    assert_eq!(a.code.focus, crate::code::CodePane::Editor);
+    for want in [
+        crate::code::CodePane::Input,
+        crate::code::CodePane::Output,
+        crate::code::CodePane::Lines,
+        crate::code::CodePane::Editor,
+    ] {
+        keys(&mut a, "<Tab>");
+        assert_eq!(a.code.focus, want);
+    }
     // the expected output, and nothing to compare yet
     let spec = a.doc.spec.clone();
     let test = a.doc.tests[0].clone();
@@ -1048,6 +1051,49 @@ fn the_conversion_menu_is_documented_on_screen() {
         "{}",
         s.chars().find(|c| !c.is_ascii()).unwrap()
     );
+}
+
+#[test]
+fn the_lines_pane_changes_where_the_program_breaks_its_lines() {
+    use crate::code::CodePane;
+    let mut a = code_app();
+    // the pane belongs to the console mode
+    keys(&mut a, "<C-w>4");
+    assert_eq!(a.code.focus, CodePane::Editor);
+    keys(&mut a, ":mode console<CR>");
+    let before = a.code.input.text();
+    keys(&mut a, "<C-w>4");
+    assert_eq!(a.code.focus, CodePane::Lines);
+    let s = render(&mut a, 150, 40);
+    for w in ["4 Lines", "Input", "Output"] {
+        assert!(s.contains(w), "missing {w}\n{s}");
+    }
+    assert!(!s.contains("changed"));
+    // the next variable, its next layout: the program and its input are written again
+    keys(&mut a, "jl");
+    assert!(!a.code.layout.is_default(), "{}", a.code.status);
+    assert_ne!(a.code.input.text(), before, "{}", a.code.status);
+    assert!(render(&mut a, 150, 40).contains("changed"));
+    // `h` goes back (through the other layouts), `r` resets all of it
+    keys(&mut a, "r");
+    assert!(a.code.layout.is_default());
+    assert_eq!(a.code.input.text(), before);
+    // a variable with one layout says so
+    keys(&mut a, "gl");
+    assert!(a.status.contains("only one layout"), "{}", a.status);
+    // an edited program is kept
+    keys(&mut a, "<C-w>1Gomine<Esc><C-w>4jl");
+    assert!(a.code.text().contains("mine"));
+    assert!(a.code.status.contains("kept"), "{}", a.code.status);
+    // a narrow screen shows the pane alone, in ASCII too
+    crate::ascii::set(true);
+    let narrow = render(&mut a, 90, 30);
+    crate::ascii::set(false);
+    assert!(narrow.contains("[4 Lines]"), "{narrow}");
+    assert_ascii(&narrow, "lines pane");
+    // back to the test values: no pane
+    keys(&mut a, ":mode test<CR>");
+    assert_eq!(a.code.focus, CodePane::Editor);
 }
 
 #[test]

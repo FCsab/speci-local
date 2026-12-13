@@ -8,7 +8,7 @@ use crate::csharp::{self, Inputs};
 use crate::dotnet;
 use crate::editor::{Lang, code_editor, cursor_of};
 use crate::file::CodeCfg;
-use crate::ioplan::{self, IoLayout, Kind as IoKind, Level};
+use crate::ioplan::{self, IoLayout, Kind as IoKind};
 use crate::platform::{self, FileKind};
 use crate::ui::{
     self, ACCENT, GREEN, I_CLOSE, I_DOWNLOAD, I_OK, I_RUN, I_STUKI, I_WAND, I_WARN, RED,
@@ -783,39 +783,6 @@ impl App {
     }
 }
 
-/// What a kind of variable is called in the panel.
-fn kind_word(kind: IoKind) -> &'static str {
-    match kind {
-        IoKind::Scalar => "value",
-        IoKind::Text => "text",
-        IoKind::Record => "record",
-        IoKind::List => "list",
-        IoKind::Records => "list of records",
-        IoKind::Table => "table",
-        IoKind::Other => "not supported",
-    }
-}
-
-/// The name of a layout, and an example of it, for a kind of variable.
-fn level_words(kind: IoKind, level: Level) -> (&'static str, &'static str) {
-    match (level, kind) {
-        (Level::Rows, IoKind::Table) => (
-            "row per line",
-            "A row of the table in each line: 1 2 3 ↵ 4 5 6",
-        ),
-        (Level::Rows, _) => ("record per line", "A record in each line: Anna 5 ↵ Bence 3"),
-        (Level::Each, IoKind::Record | IoKind::Records) => (
-            "field per line",
-            "Every field in a line of its own: Anna ↵ 5 ↵ Bence ↵ 3",
-        ),
-        (Level::Each, _) => (
-            "value per line",
-            "Every value in a line of its own: 1 ↵ 2 ↵ 3",
-        ),
-        _ => ("one line", "All of it in one line: 1 2 3 4 5 6"),
-    }
-}
-
 /// One variable of the panel: its layouts to choose from, and whether it continues the line of
 /// the variable before it.
 fn lines_row(
@@ -828,13 +795,13 @@ fn lines_row(
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(&e.name).monospace().strong());
-        ui.label(RichText::new(kind_word(e.kind)).small().weak());
+        ui.label(RichText::new(e.kind.word()).small().weak());
     });
     let choices = e.kind.choices(input);
     if choices.len() > 1 {
         ui.horizontal_wrapped(|ui| {
             for &level in choices {
-                let (name, example) = level_words(e.kind, level);
+                let (name, example) = level.words(e.kind);
                 let on = e.level == level;
                 if ui
                     .selectable_label(on, RichText::new(name).small())
@@ -842,13 +809,7 @@ fn lines_row(
                     .clicked()
                     && !on
                 {
-                    // the default is "nothing chosen"
-                    let stored = if level == e.kind.default_level(input) {
-                        Level::Auto
-                    } else {
-                        level
-                    };
-                    layout.set_level(&e.name, stored);
+                    layout.choose(e, input, level);
                 }
             }
         });

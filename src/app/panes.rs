@@ -136,11 +136,7 @@ impl App {
         let spec = match parse(&self.doc.spec) {
             Ok(spec) => spec,
             Err(d) => {
-                let at = match d.first() {
-                    Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
-                    Some(d) => format!(" ({})", d.title),
-                    None => String::new(),
-                };
+                let at = crate::diag::at(&d);
                 self.status = format!("Fix the specification first, then write the reduction{at}");
                 return;
             }

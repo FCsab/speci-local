@@ -238,7 +238,7 @@ impl App {
         match self.tool {
             Tool::Stuki => self.stuki.edit.is_some() || self.stuki.menu.is_some(),
             Tool::Code => {
-                self.code.focus != CodePane::Output
+                self.code.focus.editing()
                     && self.vim.inserting()
                     && (self.vim.id_is(self.code.ed.id) || self.vim.id_is(self.code.input.id))
             }
@@ -288,11 +288,7 @@ impl App {
         let spec = match parse(&self.doc.spec) {
             Ok(s) => s,
             Err(d) => {
-                let at = match d.first() {
-                    Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
-                    Some(d) => format!(" ({})", d.title),
-                    None => String::new(),
-                };
+                let at = speci_local::diag::at(&d);
                 return self.say(format!(
                     "Fix the specification first, then write the reduction{at}"
                 ));
@@ -787,11 +783,7 @@ impl App {
         let spec = match parse(&self.doc.spec) {
             Ok(s) => s,
             Err(d) => {
-                let at = match d.first() {
-                    Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
-                    Some(d) => format!(" ({})", d.title),
-                    None => String::new(),
-                };
+                let at = speci_local::diag::at(&d);
                 self.say(format!("Fix the specification first{at}"));
                 return;
             }
@@ -1033,6 +1025,14 @@ impl App {
             "spec" | "specification" => self.tool = Tool::Spec,
             "stuki" | "st" => self.tool = Tool::Stuki,
             "code" | "cs" | "csharp" | "c#" => self.tool = Tool::Code,
+            "lines" => {
+                self.tool = Tool::Code;
+                if self.code.source == Inputs::Console {
+                    self.code_focus(CodePane::Lines);
+                } else {
+                    self.say("The lines are those of the console mode: :mode console");
+                }
+            }
             "convert" | "conv" => {
                 self.tool = Tool::Code;
                 self.code_convert();
@@ -1203,7 +1203,7 @@ impl App {
             return self.import_text(text);
         }
         if self.tool == Tool::Code {
-            if self.code.focus == CodePane::Output {
+            if !self.code.focus.editing() {
                 return self.import_text(text);
             }
             let e = if self.code.focus == CodePane::Input {
@@ -1269,7 +1269,7 @@ impl App {
             },
             Tool::Stuki => self.stuki.keys.is_empty(),
             Tool::Code => {
-                self.code.focus == CodePane::Output || !self.vim.pending() && !self.vim.is_visual()
+                !self.code.focus.editing() || !self.vim.pending() && !self.vim.is_visual()
             }
         };
         if ctrl && k.code == KeyCode::Char('w') && idle {
@@ -1330,7 +1330,7 @@ impl App {
         // `gt` / `gT` switch tools
         let editing_here = match self.tool {
             Tool::Spec => self.focus != Pane::Eval,
-            Tool::Code => self.code.focus != CodePane::Output,
+            Tool::Code => self.code.focus.editing(),
             Tool::Stuki => false,
         };
         if editing_here

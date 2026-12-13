@@ -268,6 +268,7 @@ macOS-en a Ctrl helyett ⌘, az Alt helyett ⌥ használandó.
 | Ctrl+S / Ctrl+Shift+S | Mentés / mentés másként |
 | Ctrl+Shift+C / Ctrl+Shift+V | Az egész projekt másolása / beillesztése egy sorként |
 | Ctrl+Enter | A specifikáció kiértékelése (Code fülön: a program futtatása) |
+| Ctrl+Alt+V | Vim billentyűk be / ki (bekapcsolva, szövegmezőn kívül: `gt` / `gT` következő / előző eszköz, `]t` / `[t` következő / előző teszteset) |
 | Alt+1 … Alt+6 | ∈ ∀ ∃ ≠ ≤ ≥ beszúrása |
 | ← / → | Stepper: előző / következő lépés |
 | Ctrl+Z / Ctrl+Y | Stuki: visszavonás / újra |

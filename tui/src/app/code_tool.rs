@@ -1,5 +1,5 @@
 //! The Code tool's part of the app: converting the project to C#, running it with dotnet, and
-//! the keys of its three panes (program, console input, output).
+//! the keys of its panes (program, console input, output, line layout).
 
 use super::{App, EdReq, LineKind, Overlay, Pane, Pending, Tool};
 use crate::clip;
@@ -26,6 +26,9 @@ impl App {
             v.push(CodePane::Input);
         }
         v.push(CodePane::Output);
+        if self.code.source == Inputs::Console {
+            v.push(CodePane::Lines);
+        }
         v
     }
 
@@ -54,6 +57,7 @@ impl App {
             '1' => self.code_focus(CodePane::Editor),
             '2' => self.code_focus(CodePane::Input),
             '3' => self.code_focus(CodePane::Output),
+            '4' => self.code_focus(CodePane::Lines),
             'o' | 'z' => {
                 self.zoom = !self.zoom;
                 self.say(if self.zoom {
@@ -156,7 +160,7 @@ impl App {
 
     pub fn code_set_source(&mut self, s: Inputs) {
         self.code.source = s;
-        if s == Inputs::Test && self.code.focus == CodePane::Input {
+        if s == Inputs::Test && matches!(self.code.focus, CodePane::Input | CodePane::Lines) {
             self.code.focus = CodePane::Editor;
         }
         self.code.key = Some((s, self.current));
@@ -265,8 +269,10 @@ impl App {
 
     pub(super) fn code_key(&mut self, k: KeyEvent) {
         let p = self.code.focus;
-        if p == CodePane::Output {
-            return self.code_output_key(k);
+        match p {
+            CodePane::Output => return self.code_output_key(k),
+            CodePane::Lines => return self.code_lines_key(k),
+            CodePane::Editor | CodePane::Input => {}
         }
         // a running program takes the line under the cursor of the input box as its input
         if p == CodePane::Input
@@ -296,6 +302,69 @@ impl App {
         }
         if !hint.is_empty() {
             self.say(hint);
+        }
+    }
+
+    /// The line layout was changed: the program and its input are written for it again, unless
+    /// the program was edited.
+    fn code_layout_changed(&mut self, what: &str) {
+        if self.code.is_empty() || self.code.unedited() {
+            self.code_convert_now();
+            self.code.status = what.to_string();
+        } else {
+            self.code.status = format!("{what}; your program was kept, Space f writes it again");
+        }
+    }
+
+    /// The keys of the Lines pane: `j`/`k` pick a variable, `h`/`l` its layout, `s` joins it to
+    /// the line of the one above, `r` resets all.
+    fn code_lines_key(&mut self, k: KeyEvent) {
+        let spec = self.doc.spec.clone();
+        let Some(rows) = self.code.line_rows(&spec) else {
+            if k.code == KeyCode::Char(':') {
+                self.open_line(LineKind::Command);
+            } else {
+                self.say("Fix the specification first");
+            }
+            return;
+        };
+        let last = rows.len().saturating_sub(1);
+        let sel = self.code.lines_sel.min(last);
+        let Some(row) = rows.get(sel) else {
+            return;
+        };
+        let (input, e) = (row.input, &row.e);
+        let name = &e.name;
+        match k.code {
+            KeyCode::Char('j') | KeyCode::Down => self.code.lines_sel = (sel + 1).min(last),
+            KeyCode::Char('k') | KeyCode::Up => self.code.lines_sel = sel.saturating_sub(1),
+            KeyCode::Char('g') | KeyCode::Home => self.code.lines_sel = 0,
+            KeyCode::Char('G') | KeyCode::End => self.code.lines_sel = last,
+            KeyCode::Char('h' | 'l') | KeyCode::Left | KeyCode::Right | KeyCode::Enter => {
+                let fwd = !matches!(k.code, KeyCode::Char('h') | KeyCode::Left);
+                match self.code.layout.step(e, input, fwd) {
+                    Some(level) => {
+                        let (word, example) = level.words(e.kind);
+                        self.code_layout_changed(&format!("{name}: {word} ({example})"));
+                    }
+                    None => self.say(format!("{name} has only one layout")),
+                }
+            }
+            KeyCode::Char('s' | ' ') if e.can_join => {
+                self.code.layout.set_join(name, !e.join);
+                let what = format!(
+                    "{name} {}",
+                    if e.join { "on its own line" } else { "joined" }
+                );
+                self.code_layout_changed(&what);
+            }
+            KeyCode::Char('s') => self.say(format!("{name} can't share the line above")),
+            KeyCode::Char('r') if !self.code.layout.is_default() => {
+                self.code.layout.reset();
+                self.code_layout_changed("Layout reset");
+            }
+            KeyCode::Char(':') => self.open_line(LineKind::Command),
+            _ => {}
         }
     }
 

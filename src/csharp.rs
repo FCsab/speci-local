@@ -216,13 +216,8 @@ pub fn convert_opts(
     layout: &IoLayout,
     functions: bool,
 ) -> Result<Converted, ConvertError> {
-    let spec = crate::parser::parse(spec_text).map_err(|d| {
-        ConvertError::Spec(match d.first() {
-            Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
-            Some(d) => format!(" ({})", d.title),
-            None => String::new(),
-        })
-    })?;
+    let spec =
+        crate::parser::parse(spec_text).map_err(|d| ConvertError::Spec(crate::diag::at(&d)))?;
     let own_structograms = is_blank(stuki);
     let program = if own_structograms {
         crate::stuki::from_spec::from_spec(&spec, title).program

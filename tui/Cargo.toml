@@ -16,7 +16,12 @@ path = "src/main.rs"
 
 [dependencies]
 crossterm = "0.29.0"
-ratatui = "0.30.2"
+# only what the screen uses: no calendar widget, no macros
+ratatui = { version = "0.30.2", default-features = false, features = [
+    "crossterm",
+    "layout-cache",
+    "underline-color",
+] }
 # the engine only: no windowing libraries
 speci-local = { path = "..", default-features = false }
 unicode-width = "0.2.3"

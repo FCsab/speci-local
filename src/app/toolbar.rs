@@ -169,8 +169,13 @@ impl App {
             ui.label("Font size");
             ui.add(egui::Slider::new(&mut self.font, 12.0..=28.0).suffix(" px"));
             ui.separator();
-            if ui.checkbox(&mut self.vim, "Vim keybindings").changed() {
-                self.vim_state.reset();
+            let mut vim = self.vim;
+            if ui
+                .checkbox(&mut vim, "Vim keybindings")
+                .on_hover_text(platform::shortcut("Ctrl+Alt+V"))
+                .changed()
+            {
+                self.vim_set(vim);
             }
             if self.narrow {
                 ui.separator();
@@ -185,14 +190,16 @@ impl App {
     /// Switches the Vim keybindings of the code editors on and off.
     pub(super) fn vim_toggle(&mut self, ui: &mut egui::Ui) {
         let label = RichText::new("Vim").monospace();
+        let mut vim = self.vim;
         if ui
-            .toggle_value(&mut self.vim, label)
-            .on_hover_text(
-                "Vim keybindings in the editors\nEsc: Normal mode · i/a/o: Insert mode · v/V: Visual mode",
-            )
+            .toggle_value(&mut vim, label)
+            .on_hover_text(format!(
+                "Vim keybindings in the editors ({})\nEsc: Normal mode · i/a/o: Insert mode · v/V: Visual mode\ngt / gT: next / previous tool · ]t / [t: next / previous test case",
+                platform::shortcut("Ctrl+Alt+V")
+            ))
             .changed()
         {
-            self.vim_state.reset();
+            self.vim_set(vim);
         }
     }
 

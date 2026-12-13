@@ -35,7 +35,7 @@ The mouse is never needed (and never captured, so you can still select text with
 
 | | |
 |---|---|
-| `Tab` / `Shift-Tab`, `Ctrl-w h/l/w/1/2/3` | move between panes |
+| `Tab` / `Shift-Tab`, `Ctrl-w h/l/w/1/2/3/4` | move between panes |
 | `Ctrl-w o` | zoom / unzoom the pane |
 | `gt` `gT` `F2` `Ctrl-w t` | Specification → Structogram → Code → … |
 | `]t` `[t` | next / previous test case |

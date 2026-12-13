@@ -1020,3 +1020,45 @@ fn reduction_button_writes_the_table_under_the_spec() {
     );
     assert!(!h.state().doc.spec.contains("Visszavezetés"));
 }
+
+/// Ctrl+Alt+V switches the Vim keybindings; with them on, `gt` / `gT` change the tool and
+/// `]t` / `[t` the test case when no text field has the keyboard.
+#[test]
+fn vim_keys_switch_vim_and_move_between_tools_and_tests() {
+    let mut h = harness([1100.0, 700.0]);
+    assert!(!h.state().vim);
+    let both = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    h.key_press_modifiers(both, egui::Key::V);
+    h.run_steps(2);
+    assert!(h.state().vim);
+    // nothing has the keyboard
+    h.get_by_label("Vim").click();
+    h.get_by_label("Vim").click();
+    h.run_steps(2);
+    let typed = |h: &mut Harness<'static, App>, s: &str| {
+        h.event(egui::Event::Text(s.into()));
+        h.run_steps(2);
+    };
+    typed(&mut h, "g");
+    typed(&mut h, "t");
+    assert_eq!(h.state().tool, Tool::Stuki);
+    typed(&mut h, "g");
+    typed(&mut h, "T");
+    assert_eq!(h.state().tool, Tool::Spec);
+    h.state_mut().doc.tests = vec!["a".into(), "b".into(), "c".into()];
+    typed(&mut h, "]");
+    typed(&mut h, "t");
+    assert_eq!(h.state().current, 1);
+    typed(&mut h, "[");
+    typed(&mut h, "t");
+    typed(&mut h, "[");
+    typed(&mut h, "t");
+    assert_eq!(h.state().current, 2, "wraps around");
+    // off again: the keys do nothing
+    h.key_press_modifiers(both, egui::Key::V);
+    h.run_steps(2);
+    assert!(!h.state().vim);
+    typed(&mut h, "g");
+    typed(&mut h, "t");
+    assert_eq!(h.state().tool, Tool::Spec);
+}

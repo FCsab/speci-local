@@ -739,15 +739,18 @@ fn draw_eval(f: &mut Frame<'_>, app: &mut App, area: Rect) {
 
 // ------------------------------------------------------------------ code tool
 
-/// The program, the console input, the expected output and the output.
-fn code_rects(area: Rect, app: &App) -> [Option<Rect>; 4] {
+/// The program, the console input, the expected output, the output and the line layout.
+fn code_rects(area: Rect, app: &App) -> [Option<Rect>; 5] {
     let console = app.code.source == Inputs::Console;
-    let single = app.zoom || area.height < 14 || area.width < 70;
+    // the layout has a column of its own next to the program when there is room
+    let wide = console && area.width >= 100;
+    let lines_alone = app.code.focus == CodePane::Lines && !wide;
+    let single = app.zoom || area.height < 14 || area.width < 70 || lines_alone;
     let input_column = |r: Rect| -> [Rect; 2] {
         Layout::vertical([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(r)
     };
     if single {
-        let mut r = [None; 4];
+        let mut r = [None; 5];
         match app.code.focus {
             CodePane::Editor => r[0] = Some(area),
             CodePane::Input => {
@@ -755,27 +758,106 @@ fn code_rects(area: Rect, app: &App) -> [Option<Rect>; 4] {
                 (r[1], r[2]) = (Some(inp), Some(exp));
             }
             CodePane::Output => r[3] = Some(area),
+            CodePane::Lines => r[4] = Some(area),
         }
         return r;
     }
     let [top, bottom] =
         Layout::vertical([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(area);
-    if console {
-        let [out, side] =
-            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-                .areas(bottom);
-        let [inp, exp] = input_column(side);
-        [Some(top), Some(inp), Some(exp), Some(out)]
-    } else {
-        [Some(top), None, None, Some(bottom)]
+    if !console {
+        return [Some(top), None, None, Some(bottom), None];
     }
+    let (prog, lines) = if wide {
+        let [a, b] = Layout::horizontal([Constraint::Min(40), Constraint::Length(40)]).areas(top);
+        (a, Some(b))
+    } else {
+        (top, None)
+    };
+    let [out, side] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
+    let [inp, exp] = input_column(side);
+    [Some(prog), Some(inp), Some(exp), Some(out), lines]
+}
+
+/// The Lines pane: for every input and output the layout it has (`‹ › ` picks another) and
+/// whether it continues the line above.
+fn draw_lines_pane(f: &mut Frame<'_>, app: &App, r: Rect, title: &str) {
+    let th = app.theme;
+    let focused = app.code.focus == CodePane::Lines;
+    let right = if app.code.layout.is_default() {
+        ""
+    } else {
+        "changed"
+    };
+    let blk = pane_block(title, right, focused, &th);
+    let inner = blk.inner(r);
+    f.render_widget(blk, r);
+    let Some(rows) = app.code.line_rows(&app.doc.spec) else {
+        let msg = Span::styled("Fix the specification first", th.dim());
+        f.render_widget(Paragraph::new(msg), inner);
+        return;
+    };
+    let sel = app.code.lines_sel.min(rows.len().saturating_sub(1));
+    let mut lines: Vec<Ln> = vec![];
+    let mut at = 0;
+    let mut group = None;
+    for (k, row) in rows.iter().enumerate() {
+        if group != Some(row.input) {
+            group = Some(row.input);
+            let name = if row.input { "Input" } else { "Output" };
+            let bold = Style::default().fg(th.accent).add_modifier(Modifier::BOLD);
+            lines.push(Line::from(Span::styled(name, bold)));
+        }
+        let here = k == sel;
+        if here {
+            at = lines.len();
+        }
+        let mark = if here && focused { "> " } else { "  " };
+        let name_style = if here {
+            th.text().add_modifier(Modifier::BOLD)
+        } else {
+            th.text()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(mark, Style::default().fg(th.accent)),
+            Span::styled(row.e.name.clone(), name_style),
+            Span::styled(format!("  {}", row.e.kind.word()), th.dim()),
+        ]));
+        let choices = row.e.kind.choices(row.input);
+        if choices.len() > 1 {
+            let n = choices.iter().position(|&l| l == row.e.level).unwrap_or(0);
+            let word = row.e.level.words(row.e.kind).0;
+            lines.push(Line::from(Span::styled(
+                format!("    ‹ {word} ›  {}/{}", n + 1, choices.len()),
+                th.text(),
+            )));
+        }
+        if row.e.can_join {
+            let boxed = if row.e.join { "[x]" } else { "[ ]" };
+            let prev = row.prev.as_deref().unwrap_or_default();
+            lines.push(Line::from(Span::styled(
+                format!("    {boxed} same line as {prev}"),
+                th.dim(),
+            )));
+        }
+    }
+    if rows.is_empty() {
+        lines.push(Line::from(Span::styled("No inputs or outputs", th.dim())));
+    }
+    let h = inner.height as usize;
+    let skip = (at + 3).saturating_sub(h.max(1));
+    let shown: Vec<Ln> = lines.into_iter().skip(skip).collect();
+    f.render_widget(Paragraph::new(shown), inner);
 }
 
 fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let rects = code_rects(area, app);
     let th = app.theme;
     let single = rects.iter().filter(|r| r.is_some()).count() <= 2
-        && (app.zoom || area.height < 14 || area.width < 70);
+        && (app.zoom
+            || area.height < 14
+            || area.width < 70
+            || (app.code.focus == CodePane::Lines && rects[4].is_some_and(|l| l == area)));
     let console = app.code.source == Inputs::Console;
     let overlay_none = matches!(app.overlay, Overlay::None | Overlay::Line(..));
     let nav = |p: CodePane| -> String {
@@ -783,9 +865,10 @@ fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
             (CodePane::Editor, "1 Code", "1 C# program"),
             (CodePane::Input, "2 Input", "2 Console input"),
             (CodePane::Output, "3 Output", "3 Output"),
+            (CodePane::Lines, "4 Lines", "4 Lines"),
         ]
         .into_iter()
-        .filter(|&(q, ..)| console || q != CodePane::Input)
+        .filter(|&(q, ..)| console || !matches!(q, CodePane::Input | CodePane::Lines))
         .collect();
         pane_nav(&panes, p, single)
     };
@@ -853,6 +936,9 @@ fn draw_code_tool(f: &mut Frame<'_>, app: &mut App, area: Rect) {
         {
             f.set_cursor_position(p);
         }
+    }
+    if let Some(r) = rects[4] {
+        draw_lines_pane(f, app, r, &nav(CodePane::Lines));
     }
     let verdict = app.code.verdict(&spec, &test);
     if let Some(r) = rects[2] {
@@ -1129,7 +1215,7 @@ fn mode_chip(app: &App) -> (String, Color) {
             }
         }
         Tool::Code => {
-            if app.code.focus == CodePane::Output {
+            if !app.code.focus.editing() {
                 return (" VIEW ".into(), th.accent);
             }
             let l = app.vim.mode().label();
@@ -1191,7 +1277,7 @@ fn draw_status(f: &mut Frame<'_>, app: &App, area: Rect) {
     let pending = match app.tool {
         Tool::Spec => app.vim.pending_keys(),
         Tool::Stuki => app.stuki.keys.iter().collect(),
-        Tool::Code if app.code.focus != CodePane::Output => app.vim.pending_keys(),
+        Tool::Code if app.code.focus.editing() => app.vim.pending_keys(),
         Tool::Code => String::new(),
     };
     let pending = if app.ctrl_w {
@@ -1264,7 +1350,7 @@ fn draw_overlay(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let th = app.theme;
     // the Code tool's panes count as the editing panes, its output as the viewing one
     let focus = match app.tool {
-        Tool::Code if app.code.focus == CodePane::Output => Pane::Eval,
+        Tool::Code if !app.code.focus.editing() => Pane::Eval,
         Tool::Code => Pane::Spec,
         _ => app.focus,
     };

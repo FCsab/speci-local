@@ -6,7 +6,7 @@ use crate::editor::{Editor, Lang};
 use speci_local::csharp::{self, Converted, Inputs};
 use speci_local::dotnet::{self, Msg, Run};
 use speci_local::file::CodeCfg;
-use speci_local::ioplan::IoLayout;
+use speci_local::ioplan::{self, Entry, IoLayout};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -15,6 +15,24 @@ pub enum CodePane {
     /// The console input (and below it the expected output); only in the console mode.
     Input,
     Output,
+    /// Where the console program breaks its input and output into lines; only in the console
+    /// mode.
+    Lines,
+}
+
+impl CodePane {
+    /// A text editor (vim keys), not a pane that is only looked at or driven by its own keys.
+    pub const fn editing(self) -> bool {
+        matches!(self, Self::Editor | Self::Input)
+    }
+}
+
+/// One variable of the Lines pane: its layout, and whether it is an input.
+pub struct LineRow {
+    pub input: bool,
+    pub e: Entry,
+    /// The variable before it (what "same line" refers to).
+    pub prev: Option<String>,
 }
 
 /// Editor ids: 1 is the specification, the test cases count up from 100.
@@ -27,9 +45,10 @@ pub struct Code {
     pub source: Inputs,
     /// Input, Process and Output are functions of their own.
     pub functions: bool,
-    /// Where the console program breaks its input and output into lines (read from the project
-    /// file and kept there; this app has no panel to change it).
+    /// Where the console program breaks its input and output into lines (the Lines pane).
     pub layout: IoLayout,
+    /// The variable of the Lines pane that is selected (inputs first, then outputs).
+    pub lines_sel: usize,
     /// The settings as they are in the saved file.
     saved_cfg: CodeCfg,
     pub focus: CodePane,
@@ -73,6 +92,7 @@ impl Code {
             source: Inputs::Test,
             functions: false,
             layout: IoLayout::default(),
+            lines_sel: 0,
             saved_cfg: CodeCfg::default(),
             focus: CodePane::Editor,
             generated: String::new(),
@@ -119,6 +139,25 @@ impl Code {
         }
     }
 
+    /// The inputs, then the outputs of the specification with their layout; `None` while the
+    /// specification does not parse.
+    pub fn line_rows(&self, spec: &str) -> Option<Vec<LineRow>> {
+        let spec = speci_local::parse(spec).ok()?;
+        let mut rows = vec![];
+        for input in [true, false] {
+            let plan = ioplan::plan(&csharp::io_vars(&spec, input), &self.layout, input);
+            for (k, e) in plan.iter().enumerate() {
+                let prev = k.checked_sub(1).map(|p| plan[p].name.clone());
+                rows.push(LineRow {
+                    input,
+                    e: e.clone(),
+                    prev,
+                });
+            }
+        }
+        Some(rows)
+    }
+
     /// Edited since the last conversion (or came from a file)? Then it is never replaced
     /// without asking.
     pub fn edited(&self) -> bool {
@@ -142,7 +181,7 @@ impl Code {
         self.layout = cfg.layout.clone();
         self.saved_cfg = cfg;
         self.key = None;
-        if self.source == Inputs::Test && self.focus == CodePane::Input {
+        if self.source == Inputs::Test && !self.focus.editing() && self.focus != CodePane::Output {
             self.focus = CodePane::Editor;
         }
         let text = text.unwrap_or_default();

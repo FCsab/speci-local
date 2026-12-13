@@ -290,12 +290,9 @@ pub fn check(
 ) -> Result<Vec<Verdict>, String> {
     match crate::parse(spec) {
         Ok(spec) => Ok(run_tests(program, &spec, tests, cancel)),
-        Err(diags) => Err(match diags.first() {
-            Some(d) if d.line > 0 => {
-                format!("Fix the specification first (line {}: {})", d.line, d.title)
-            }
-            Some(d) => format!("Fix the specification first ({})", d.title),
-            None => "Fix the specification first".into(),
-        }),
+        Err(diags) => Err(format!(
+            "Fix the specification first{}",
+            crate::diag::at(&diags)
+        )),
     }
 }

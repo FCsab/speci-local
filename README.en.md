@@ -252,6 +252,7 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt.
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste the whole project as one line |
 | Ctrl+Enter | Evaluate the specification |
+| Ctrl+Alt+V | Vim keybindings on / off (then `gt` / `gT`: next / previous tool, `]t` / `[t`: next / previous test case, outside the text fields) |
 | Alt+1 … Alt+6 | Insert ∈ ∀ ∃ ≠ ≤ ≥ |
 | ← / → | Stepper: previous / next step |
 | Ctrl+Z / Ctrl+Y | Stuki: undo / redo |

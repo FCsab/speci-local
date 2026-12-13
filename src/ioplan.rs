@@ -28,6 +28,28 @@ pub enum Level {
     Each,
 }
 
+impl Level {
+    /// The name of the layout for a kind of variable, and an example of it.
+    pub const fn words(self, kind: Kind) -> (&'static str, &'static str) {
+        match (self, kind) {
+            (Level::Rows, Kind::Table) => (
+                "row per line",
+                "A row of the table in each line: 1 2 3 ↵ 4 5 6",
+            ),
+            (Level::Rows, _) => ("record per line", "A record in each line: Anna 5 ↵ Bence 3"),
+            (Level::Each, Kind::Record | Kind::Records) => (
+                "field per line",
+                "Every field in a line of its own: Anna ↵ 5 ↵ Bence ↵ 3",
+            ),
+            (Level::Each, _) => (
+                "value per line",
+                "Every value in a line of its own: 1 ↵ 2 ↵ 3",
+            ),
+            _ => ("one line", "All of it in one line: 1 2 3 4 5 6"),
+        }
+    }
+}
+
 /// The shape of a variable, as far as the line layout is concerned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -48,6 +70,19 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// What a kind of variable is called in the layout panels.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Kind::Scalar => "value",
+            Kind::Text => "text",
+            Kind::Record => "record",
+            Kind::List => "list",
+            Kind::Records => "list of records",
+            Kind::Table => "table",
+            Kind::Other => "not supported",
+        }
+    }
+
     /// The levels the variable can be laid out in, the default one first.
     pub fn choices(self, input: bool) -> &'static [Level] {
         match (self, input) {
@@ -129,6 +164,30 @@ impl IoLayout {
 
     pub fn set_join(&mut self, name: &str, join: bool) {
         self.edit(name, |v| v.join = join);
+    }
+
+    /// Picks `level` for the variable of `e`. The default level is stored as "nothing chosen".
+    pub fn choose(&mut self, e: &Entry, input: bool, level: Level) {
+        let stored = if level == e.kind.default_level(input) {
+            Level::Auto
+        } else {
+            level
+        };
+        self.set_level(&e.name, stored);
+    }
+
+    /// The next (or previous) level of the variable of `e`, wrapping around: the level it has
+    /// now, or `None` when the variable has no choice.
+    pub fn step(&mut self, e: &Entry, input: bool, forward: bool) -> Option<Level> {
+        let choices = e.kind.choices(input);
+        let at = choices.iter().position(|&l| l == e.level)?;
+        let n = choices.len();
+        if n < 2 {
+            return None;
+        }
+        let level = choices[(at + if forward { 1 } else { n - 1 }) % n];
+        self.choose(e, input, level);
+        Some(level)
     }
 
     /// The layout with the friendly version of the console program on or off.
@@ -253,6 +312,28 @@ mod tests {
     fn records_differ_between_input_and_output() {
         assert_eq!(Kind::Records.default_level(true), Level::Rows);
         assert_eq!(Kind::Records.default_level(false), Level::Single);
+    }
+
+    #[test]
+    fn stepping_goes_through_the_choices_and_wraps() {
+        let v = vars();
+        let mut l = IoLayout::default();
+        // a table: rows (the default), one line, a value per line
+        let at = |l: &IoLayout| plan(&v, l, true)[4].level;
+        assert_eq!(at(&l), Level::Rows);
+        assert!(l.step(&plan(&v, &l, true)[4], true, true).is_some());
+        assert_eq!(at(&l), Level::Single);
+        assert!(l.step(&plan(&v, &l, true)[4], true, true).is_some());
+        assert_eq!(at(&l), Level::Each);
+        assert!(l.step(&plan(&v, &l, true)[4], true, true).is_some());
+        assert_eq!(at(&l), Level::Rows);
+        assert!(l.is_default(), "back at the default nothing is stored");
+        assert!(l.step(&plan(&v, &l, true)[4], true, false).is_some());
+        assert_eq!(at(&l), Level::Each);
+        assert!(
+            l.step(&plan(&v, &l, true)[0], true, true).is_none(),
+            "a number has no choice"
+        );
     }
 
     #[test]
