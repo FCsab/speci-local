@@ -1,50 +1,20 @@
 //! The test row of the Stuki tab: the structograms run on the specification's test cases.
 
 use super::Stuki;
-use super::run::{Verdict, run_tests};
+use super::run::{Verdict, check};
+use crate::task::{Poll, Task};
 use crate::ui::{GREEN, I_FAIL, I_OK, RED};
 use eframe::egui::{self, RichText};
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 
 type Outcome = Result<Vec<Verdict>, String>;
-
-struct Job {
-    cancel: Arc<AtomicBool>,
-    rx: mpsc::Receiver<Outcome>,
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
 
 #[derive(Default)]
 pub(super) struct Checks {
     of: u64,
     pub(super) outcome: Option<Outcome>,
-    job: Option<Job>,
+    job: Option<Task<Outcome>>,
     shown: Option<usize>,
-}
-
-fn run(
-    program: &super::model::Program,
-    spec: &str,
-    tests: &[String],
-    cancel: &AtomicBool,
-) -> Outcome {
-    match crate::parse(spec) {
-        Ok(spec) => Ok(run_tests(program, &spec, tests, cancel)),
-        Err(diags) => Err(match diags.first() {
-            Some(d) if d.line > 0 => {
-                format!("Fix the specification first (line {}: {})", d.line, d.title)
-            }
-            Some(d) => format!("Fix the specification first ({})", d.title),
-            None => "Fix the specification first".into(),
-        }),
-    }
 }
 
 impl Stuki {
@@ -55,21 +25,13 @@ impl Stuki {
         if of != self.checks.of {
             self.checks.of = of;
             self.checks.shown = None;
-            let cancel = Arc::new(AtomicBool::new(false));
-            let (tx, rx) = mpsc::channel();
             let (program, spec, tests) = (self.program.clone(), spec.to_string(), tests.to_vec());
-            let (c, ctx) = (cancel.clone(), ctx.clone());
-            let spawned = std::thread::Builder::new()
-                .stack_size(crate::eval::EVAL_STACK)
-                .spawn(move || {
-                    let outcome = run(&program, &spec, &tests, &c);
-                    if !c.load(Ordering::Relaxed) {
-                        let _ = tx.send(outcome);
-                        ctx.request_repaint();
-                    }
-                });
-            self.checks.job = match spawned {
-                Ok(_) => Some(Job { cancel, rx }),
+            let ctx = ctx.clone();
+            self.checks.job = match Task::spawn_then(
+                move |cancel| check(&program, &spec, &tests, cancel),
+                move || ctx.request_repaint(),
+            ) {
+                Ok(task) => Some(task),
                 Err(e) => {
                     self.checks.outcome = Some(Err(format!("Could not start the run: {e}")));
                     None
@@ -77,13 +39,13 @@ impl Stuki {
             };
         }
         let Some(job) = &self.checks.job else { return };
-        match job.rx.try_recv() {
-            Ok(outcome) => {
+        match job.poll() {
+            Poll::Ready(outcome) => {
                 self.checks.outcome = Some(outcome);
                 self.checks.job = None;
             }
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
+            Poll::Pending => {}
+            Poll::Crashed => {
                 self.checks.outcome =
                     Some(Err("The run crashed (this is a bug in speci-local)".into()));
                 self.checks.job = None;

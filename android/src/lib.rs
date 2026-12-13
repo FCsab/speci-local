@@ -1,5 +1,9 @@
 //! Android entry point: the NativeActivity calls `android_main` on its own thread.
 
+// On other targets this crate is empty: mark the dependency as used so cargo does not warn.
+#[cfg(not(target_os = "android"))]
+use speci_local as _;
+
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: speci_local::platform::android::AndroidApp) {

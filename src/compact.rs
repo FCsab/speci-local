@@ -25,21 +25,34 @@ pub fn inflate(deflated: &[u8]) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec_with_limit(deflated, MAX_UNPACKED).ok()
 }
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const URL_SAFE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const STANDARD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// base64url without padding (URL- and chat-safe).
-pub fn b64_encode(data: &[u8]) -> String {
+fn b64(data: &[u8], table: &[u8; 64], pad: bool) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let n = chunk
             .iter()
             .enumerate()
-            .fold(0u32, |acc, (i, b)| acc | (*b as u32) << (16 - 8 * i));
+            .fold(0u32, |acc, (i, &b)| acc | u32::from(b) << (16 - 8 * i));
         for i in 0..=chunk.len() {
-            out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+            out.push(table[(n >> (18 - 6 * i) & 63) as usize] as char);
+        }
+        if pad {
+            out.extend(std::iter::repeat_n('=', 3 - chunk.len()));
         }
     }
     out
+}
+
+/// base64url without padding (URL- and chat-safe).
+pub fn b64_encode(data: &[u8]) -> String {
+    b64(data, URL_SAFE, false)
+}
+
+/// Standard, padded base64 (what terminals and the web editors' links use).
+pub fn b64_standard(data: &[u8]) -> String {
+    b64(data, STANDARD, true)
 }
 
 pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
@@ -72,11 +85,16 @@ pub const STUKI_EDITOR: &str = "https://progalap.elte.hu/stuki/v1/";
 /// A link that opens `json` in one of the ELTE web editors, as their own Share button makes it:
 /// `?data=` + standard base64 of the gzipped JSON, URL-encoded.
 pub fn web_link(editor: &str, json: &str) -> String {
-    let b64 = b64_encode(&gzip(json.as_bytes()));
-    let pad = "%3D".repeat((4 - b64.len() % 4) % 4);
-    // base64url to standard base64 (+ and /), URL-encoded
-    let data = b64.replace('-', "%2B").replace('_', "%2F");
-    format!("{editor}?data={data}{pad}")
+    let mut data = String::new();
+    for c in b64_standard(&gzip(json.as_bytes())).chars() {
+        match c {
+            '+' => data.push_str("%2B"),
+            '/' => data.push_str("%2F"),
+            '=' => data.push_str("%3D"),
+            c => data.push(c),
+        }
+    }
+    format!("{editor}?data={data}")
 }
 
 /// The browser's DecompressionStream checks the trailer, so the CRC and length must be right.
@@ -227,6 +245,10 @@ mod tests {
         assert_eq!(b64_encode(&[0xfb, 0xff, 0xbf]), "-_-_");
         assert_eq!(b64_decode("-_-_"), b64_decode("+/+/"));
         assert_eq!(b64_decode("TWE=").unwrap(), b"Ma");
+        assert_eq!(b64_standard(b"Man"), "TWFu");
+        assert_eq!(b64_standard(b"Ma"), "TWE=");
+        assert_eq!(b64_standard(b"M"), "TQ==");
+        assert_eq!(b64_standard(&[0xfb, 0xff, 0xbf]), "+/+/");
     }
 
     #[test]

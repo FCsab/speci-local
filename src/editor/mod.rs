@@ -6,9 +6,11 @@ mod highlight;
 mod tests;
 mod vim;
 
+pub use crate::vim::Vim;
+
+use crate::edit::{self, Sel, Syntax};
 pub use complete::{Completion, Item, Kind, scan_symbols};
-pub use highlight::{Palette, highlight_data, highlight_spec, palette};
-pub use vim::Vim;
+pub use highlight::{Palette, highlight_csharp, highlight_data, highlight_spec, palette};
 
 use eframe::egui::{
     self, FontId, Id, Key, Modifiers, RichText, TextEdit, TextFormat, text::CCursor,
@@ -29,6 +31,18 @@ pub const SYMBOL_KEYS: &[(Key, &str)] = &[
 pub enum Lang {
     Spec,
     Data,
+    /// The C# program of the Code tab.
+    Csharp,
+}
+
+impl From<Lang> for Syntax {
+    fn from(l: Lang) -> Self {
+        match l {
+            Lang::Spec => Self::Spec,
+            Lang::Data => Self::Data,
+            Lang::Csharp => Self::Csharp,
+        }
+    }
 }
 
 fn char_to_byte(s: &str, c: usize) -> usize {
@@ -50,6 +64,21 @@ pub fn set_cursor(ctx: &egui::Context, id: Id, pos: usize) {
     let mut cur = CCursor::default();
     cur.index.0 = pos;
     state.cursor.set_char_range(Some(CCursorRange::one(cur)));
+    state.store(ctx, id);
+    ctx.memory_mut(|m| m.request_focus(id));
+}
+
+/// Select `anchor..cursor` (the cursor is the end that moves).
+pub fn set_selection(ctx: &egui::Context, id: Id, (anchor, cursor): Sel) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let (mut a, mut c) = (CCursor::default(), CCursor::default());
+    a.index.0 = anchor;
+    c.index.0 = cursor;
+    state.cursor.set_char_range(Some(CCursorRange {
+        primary: c,
+        secondary: a,
+        h_pos: None,
+    }));
     state.store(ctx, id);
     ctx.memory_mut(|m| m.request_focus(id));
 }
@@ -88,8 +117,10 @@ pub fn code_editor(
     if open {
         popup_keys(ui, id, text, comp);
     }
+    let syntax = Syntax::from(lang);
     if focused && let Some(v) = vim.as_deref_mut() {
-        v.handle(ui.ctx(), id, text);
+        v.set_syntax(syntax);
+        vim::handle(v, ui.ctx(), id, text);
     }
     let vim_cmd = commands(&vim);
     if focused && vim_cmd && comp.owner == Some(id) {
@@ -122,19 +153,9 @@ pub fn code_editor(
         {
             replace(ui.ctx(), id, text, a - 1, a, sym);
         }
-        // Tab inserts two spaces: a real tab character is invalid in YAML test data
-        if !open && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
-            replace_selection(ui.ctx(), id, text, "  ");
-        }
-        // Enter in test data indents like a JSON editor
-        if lang == Lang::Data
-            && !open
-            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
-        {
-            let n = text.chars().count();
-            let (a, b) = cursor_of(ui.ctx(), id).unwrap_or((n, n));
-            let insert = data_newline(text, a, b);
-            replace(ui.ctx(), id, text, a, b, &insert);
+        // an IDE's typing aids: batch indent, comments, line moves, auto-closing brackets, …
+        if edit_keys(ui, id, text, syntax, open) {
+            comp.items.clear();
         }
     }
 
@@ -172,7 +193,8 @@ pub fn code_editor(
         if let Some(cursor) = cursor
             && let Some(it) = popup(ui, id, comp, &out, cursor, &p, &font)
         {
-            replace(ui.ctx(), id, text, comp.start, cursor.index.0, &it.insert);
+            let insert = insert_text(text, comp.start, &it.insert);
+            replace(ui.ctx(), id, text, comp.start, cursor.index.0, &insert);
             comp.items.clear();
         }
     }
@@ -210,36 +232,126 @@ fn replace_selection(ctx: &egui::Context, id: Id, text: &mut String, s: &str) {
     replace(ctx, id, text, a, b, s);
 }
 
-/// What Enter inserts in test data: the line break and the line's indentation, two spaces more
-/// inside an unclosed `[` or `{`. Between a pair (`[|]`) the closing bracket gets a line of its
-/// own, like in a JSON editor. `$` marks where the cursor goes.
-fn data_newline(text: &str, a: usize, b: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let a = a.min(chars.len());
-    let b = b.clamp(a, chars.len());
-    let start = chars[..a]
-        .iter()
-        .rposition(|&c| c == '\n')
-        .map_or(0, |i| i + 1);
-    let line = &chars[start..a];
-    let indent: String = line.iter().take_while(|&&c| c == ' ').collect();
-    let open = line.iter().fold(0i32, |d, c| match c {
-        '[' | '{' => d + 1,
-        ']' | '}' => d - 1,
-        _ => d,
+/// The editing shortcuts of an ordinary editor (also used in Vim's Insert mode). Returns true
+/// when one of them changed the text.
+///
+/// - Tab on several selected lines indents them all, Shift+Tab takes one level off;
+///   Tab elsewhere moves to the next indentation stop (real tabs are invalid in YAML)
+/// - Enter keeps the indentation and opens blocks; typing a bracket or quote closes it, and
+///   Backspace removes an empty pair or one indentation level
+/// - Ctrl+/ comments lines, Alt+↑/↓ moves them, Alt+Shift+↑/↓ copies them
+/// - Alt+Shift+F re-indents the selected lines (all of them without a selection)
+fn edit_keys(ui: &egui::Ui, id: Id, text: &mut String, syn: Syntax, popup: bool) -> bool {
+    let n = text.chars().count();
+    let (a, b) = cursor_of(ui.ctx(), id).unwrap_or((n, n));
+    let mut t: Vec<char> = text.chars().collect();
+    let sel: Sel = (a.min(n), b.min(n));
+    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+    let out: Option<(Vec<char>, Sel)> = ui.input_mut(|i| {
+        let mut t2 = t.clone();
+        if i.consume_key(Modifiers::SHIFT, Key::Tab) {
+            let s = edit::indent_lines(&mut t2, sel, syn, true);
+            return Some((t2, s));
+        }
+        if !popup && i.consume_key(Modifiers::NONE, Key::Tab) {
+            let s = if edit::spans_lines(&t2, sel) {
+                edit::indent_lines(&mut t2, sel, syn, false)
+            } else {
+                let col = sel.0
+                    - t2[..sel.0]
+                        .iter()
+                        .rposition(|&c| c == '\n')
+                        .map_or(0, |p| p + 1);
+                let unit = syn.unit();
+                let pad = vec![' '; unit - col % unit];
+                let at = sel.0.min(sel.1);
+                t2.splice(at..sel.0.max(sel.1), pad.iter().copied());
+                (at + pad.len(), at + pad.len())
+            };
+            return Some((t2, s));
+        }
+        if i.consume_key(Modifiers::COMMAND, Key::Slash) {
+            let s = edit::toggle_comment(&mut t2, sel, syn);
+            return Some((t2, s));
+        }
+        if i.consume_key(alt_shift, Key::F) {
+            let s = if sel.0 == sel.1 {
+                edit::format_all(&mut t2, sel, syn)
+            } else {
+                edit::format_selection(&mut t2, sel, syn)
+            };
+            return Some((t2, s));
+        }
+        if i.consume_key(alt_shift, Key::ArrowDown) {
+            let s = edit::duplicate_lines(&mut t2, sel);
+            return Some((t2, s));
+        }
+        if i.consume_key(alt_shift, Key::ArrowUp) {
+            edit::duplicate_lines(&mut t2, sel);
+            return Some((t2, sel));
+        }
+        for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
+            if i.consume_key(Modifiers::ALT, key) {
+                return edit::move_lines(&mut t2, sel, up).map(|s| (t2, s));
+            }
+        }
+        if !popup && i.consume_key(Modifiers::NONE, Key::Enter) {
+            let insert = edit::newline_insert(&t2, sel.0.min(sel.1), sel.0.max(sel.1), syn);
+            let at = sel.0.min(sel.1);
+            let cursor = insert.find('$').map(|p| insert[..p].chars().count());
+            let ins: Vec<char> = insert.chars().filter(|&c| c != '$').collect();
+            let len = ins.len();
+            t2.splice(at..sel.0.max(sel.1), ins);
+            let p = at + cursor.unwrap_or(len);
+            return Some((t2, (p, p)));
+        }
+        if i.key_pressed(Key::Backspace)
+            && i.modifiers.is_none()
+            && let Some(s) = edit::backspace(&mut t2, sel, syn)
+        {
+            i.consume_key(Modifiers::NONE, Key::Backspace);
+            return Some((t2, s));
+        }
+        // a single typed bracket or quote
+        let typed: Vec<&String> = i
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Text(s) => Some(s),
+                _ => None,
+            })
+            .collect();
+        let c = match typed.as_slice() {
+            [s] if s.chars().count() == 1 => s.chars().next(),
+            _ => None,
+        };
+        if let Some(c) = c
+            && matches!(c, '(' | '[' | '{' | '"' | '\'' | ')' | ']' | '}')
+            && syn != Syntax::Plain
+        {
+            i.events
+                .retain(|e| !matches!(e, egui::Event::Text(s) if s.chars().count() == 1));
+            let s = edit::type_char(&mut t2, sel, c, syn);
+            return Some((t2, s));
+        }
+        None
     });
-    if open <= 0 {
-        return format!("\n{indent}");
+    let Some((new, s)) = out else {
+        return false;
+    };
+    let changed = new != t;
+    t = new;
+    if changed {
+        *text = t.iter().collect();
     }
-    let last = line.iter().rev().find(|c| !c.is_whitespace());
-    let next = chars[b..]
-        .iter()
-        .take_while(|&&c| c != '\n')
-        .find(|c| !c.is_whitespace());
-    match (last, next) {
-        (Some('['), Some(']')) | (Some('{'), Some('}')) => format!("\n{indent}  $\n{indent}"),
-        _ => format!("\n{indent}  "),
-    }
+    set_selection(ui.ctx(), id, s);
+    changed
+}
+
+/// What a completion inserts: its continuation lines take the indentation of the line.
+fn insert_text(text: &str, start: usize, insert: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    edit::indent_continuations(insert, &edit::line_indent(&chars, start))
 }
 
 fn popup_keys(ui: &egui::Ui, id: Id, text: &mut String, comp: &mut Completion) {
@@ -261,7 +373,8 @@ fn popup_keys(ui: &egui::Ui, id: Id, text: &mut String, comp: &mut Completion) {
     });
     if let Some(it) = accept {
         let cur = cursor_of(ui.ctx(), id).map_or(comp.start, |c| c.1);
-        replace(ui.ctx(), id, text, comp.start, cur, &it.insert);
+        let insert = insert_text(text, comp.start, &it.insert);
+        replace(ui.ctx(), id, text, comp.start, cur, &insert);
         comp.items.clear();
     }
 }
@@ -298,6 +411,7 @@ fn text_area(
         let mut job = match lang {
             Lang::Spec => highlight_spec(buf.as_str(), font.clone(), p, errors),
             Lang::Data => highlight_data(buf.as_str(), font.clone(), p, errors),
+            Lang::Csharp => highlight_csharp(buf.as_str(), font.clone(), p, errors),
         };
         job.wrap.max_width = f32::INFINITY;
         ui.painter().layout_job(job)
@@ -329,6 +443,7 @@ fn text_area(
         let name = match lang {
             Lang::Spec => "Specification editor",
             Lang::Data => "Test case editor",
+            Lang::Csharp => "C# editor",
         };
         let _ = out.response.response.clone().accessible_name(name);
         let mut line = 1;

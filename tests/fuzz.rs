@@ -213,9 +213,10 @@ fn damaged_documents_never_panic() {
                     _ => (damage(spec, &mut rng), damage(data, &mut rng)),
                 };
                 let shown = format!("--- specification\n{s}\n--- test case\n{d}");
-                if std::panic::catch_unwind(|| exercise(&s, &d)).is_err() {
-                    panic!("panicked on:\n{shown}");
-                }
+                assert!(
+                    !std::panic::catch_unwind(|| exercise(&s, &d)).is_err(),
+                    "panicked on:\n{shown}"
+                );
             }
         }
     });

@@ -45,7 +45,9 @@ fn install_desktop_entry(show: bool) -> std::io::Result<()> {
         .join("icons/hicolor/256x256/apps")
         .join(format!("{APP_ID}.png"));
     if std::fs::read(&icon).ok().as_deref() != Some(ICON_PNG) {
-        std::fs::create_dir_all(icon.parent().unwrap())?;
+        if let Some(dir) = icon.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         std::fs::write(&icon, ICON_PNG)?;
     }
     let exe = std::env::current_exe()?;
@@ -56,7 +58,9 @@ fn install_desktop_entry(show: bool) -> std::io::Result<()> {
     );
     let desktop = desktop_file()?;
     if std::fs::read_to_string(&desktop).ok().as_deref() != Some(entry.as_str()) {
-        std::fs::create_dir_all(desktop.parent().unwrap())?;
+        if let Some(dir) = desktop.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         std::fs::write(&desktop, entry)?;
     }
     Ok(())

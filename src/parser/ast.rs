@@ -167,8 +167,8 @@ pub const MACROS: &[(&str, usize, usize, &str)] = &[
     (
         "SUM",
         1,
-        2,
-        "SUM(i=b..e, f(i)) or SUM(i=b..e, f(i), condition)",
+        3,
+        "SUM(i=b..e, f(i)), SUM(i=b..e, f(i), condition) or SUM(i=b..e, f(i), start, op)",
     ),
     ("COUNT", 1, 1, "COUNT(i=b..e, condition)"),
     ("DARAB", 1, 1, "DARAB(i=b..e, condition)"),
@@ -264,6 +264,22 @@ pub(super) fn walk<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
     for c in e.children() {
         walk(c, f);
     }
+}
+
+/// The parts of `a ∧ b ∧ …`, left to right (just `e` when it is no conjunction).
+pub fn conjuncts(e: &Expr) -> Vec<&Expr> {
+    fn go<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+        match &*e.kind {
+            ExprKind::Bin(BinOp::And, a, b) => {
+                go(a, out);
+                go(b, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    let mut parts = Vec::new();
+    go(e, &mut parts);
+    parts
 }
 
 /// Variable names mentioned anywhere in an expression (for explaining failures).

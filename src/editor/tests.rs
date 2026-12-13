@@ -5,6 +5,7 @@ struct S {
     text: String,
     comp: Completion,
     first: bool,
+    sel: Option<(usize, usize)>,
 }
 
 fn harness(text: &str) -> Harness<'static, S> {
@@ -12,6 +13,11 @@ fn harness(text: &str) -> Harness<'static, S> {
 }
 
 fn harness_in(text: &str, lang: Lang) -> Harness<'static, S> {
+    harness_sel(text, lang, None)
+}
+
+/// A harness whose text starts with `sel` (anchor, cursor) selected.
+fn harness_sel(text: &str, lang: Lang, sel: Option<(usize, usize)>) -> Harness<'static, S> {
     let id = Id::unique("t-editor");
     let symbols = scan_symbols("Be: szamok∈N[1..n], n∈N\nFv: kisebb:N->L, kisebb(i)=i<3");
     Harness::builder()
@@ -21,7 +27,10 @@ fn harness_in(text: &str, lang: Lang) -> Harness<'static, S> {
                 if s.first {
                     s.first = false;
                     let n = s.text.chars().count();
-                    set_cursor(ui.ctx(), id, n);
+                    match s.sel {
+                        Some(r) => set_selection(ui.ctx(), id, r),
+                        None => set_cursor(ui.ctx(), id, n),
+                    }
                 }
                 code_editor(
                     ui,
@@ -39,6 +48,7 @@ fn harness_in(text: &str, lang: Lang) -> Harness<'static, S> {
                 text: text.into(),
                 comp: Completion::default(),
                 first: true,
+                sel,
             },
         )
 }
@@ -187,7 +197,12 @@ fn enter_in_test_data_indents_like_json() {
         ("d: [\n  {kor: 42, fizetes: 1},", 29, "\n  "),
         ("  ]", 3, "\n  "),
     ] {
-        assert_eq!(data_newline(text, at, at), want, "{text:?}");
+        let chars: Vec<char> = text.chars().collect();
+        assert_eq!(
+            edit::newline_insert(&chars, at, at, Syntax::Data),
+            want,
+            "{text:?}"
+        );
     }
     // in the editor: one line break (not two), the indentation, the bracket on its own line
     let mut h = harness_in("x: [", Lang::Data);
@@ -365,94 +380,6 @@ fn text_literals_are_highlighted_like_the_parser_reads_them() {
     assert!(job.sections.len() <= 11, "{} runs", job.sections.len());
 }
 
-mod vim_keys {
-    use super::super::vim::{Mode, run_keys};
-
-    /// (text, cursor, mode) after `keys` from char `p`; `⎋` is Escape.
-    fn k(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
-        run_keys(text, p, keys)
-    }
-
-    #[test]
-    fn motions() {
-        let t = "foo bar.baz\n  qux";
-        assert_eq!(k(t, 0, "w").1, 4);
-        assert_eq!(k(t, 0, "ww").1, 7);
-        assert_eq!(k(t, 0, "W").1, 4);
-        assert_eq!(k(t, 0, "e").1, 2);
-        assert_eq!(k(t, 0, "$").1, 10);
-        assert_eq!(k(t, 5, "0").1, 0);
-        assert_eq!(k(t, 5, "j").1, 16); // clamped to the end of "  qux"
-        assert_eq!(k(t, 0, "j^").1, 14);
-        assert_eq!(k(t, 0, "G").1, 14);
-        assert_eq!(k(t, 14, "gg").1, 0);
-        assert_eq!(k(t, 0, "fb").1, 4);
-        assert_eq!(k(t, 0, "fa;").1, 9);
-        assert_eq!(k(t, 0, "tz").1, 9);
-        assert_eq!(k(t, 7, "b").1, 4);
-        assert_eq!(k("f(a, (b))", 1, "%").1, 8);
-    }
-
-    #[test]
-    fn operators() {
-        assert_eq!(k("foo bar baz", 0, "dw").0, "bar baz");
-        assert_eq!(k("foo bar baz", 0, "d2w").0, "baz");
-        assert_eq!(k("foo bar baz", 0, "2dw").0, "baz");
-        assert_eq!(k("foo bar\nnext", 4, "dw").0, "foo \nnext");
-        assert_eq!(k("foo bar baz", 0, "cwxy⎋").0, "xy bar baz");
-        assert_eq!(k("a\nb\nc", 2, "dd"), ("a\nc".into(), 2, Mode::Normal));
-        assert_eq!(k("a\nb\nc", 4, "dd").0, "a\nb");
-        assert_eq!(k("a\nb\nc", 0, "2dd").0, "c");
-        assert_eq!(k("foo bar", 4, "D").0, "foo ");
-        assert_eq!(k("x = f(a, b)", 6, "ci(z⎋").0, "x = f(z)");
-        assert_eq!(k("say \"hi there\"", 6, "di\"").0, "say \"\"");
-        assert_eq!(k("foo bar baz", 5, "daw").0, "foo baz");
-        assert_eq!(k("  ab\ncd", 3, "cc").0, "  \ncd");
-        assert_eq!(k("ab\ncd", 0, ">j").0, "  ab\n  cd");
-        assert_eq!(k("  ab", 0, "<<").0, "ab");
-        assert_eq!(k("abc", 0, "x"), ("bc".into(), 0, Mode::Normal));
-        assert_eq!(k("abc", 0, "~~").0, "ABc");
-        assert_eq!(k("abc", 1, "rz").0, "azc");
-        assert_eq!(k("a\n  b", 0, "J").0, "a b");
-    }
-
-    #[test]
-    fn yank_put_undo_repeat() {
-        assert_eq!(k("a\nb", 0, "yyp").0, "a\na\nb");
-        assert_eq!(k("a\nb", 2, "yyP").0, "a\nb\nb");
-        assert_eq!(k("a\nb", 2, "yyp").0, "a\nb\nb");
-        assert_eq!(k("ab", 0, "xp").0, "ba");
-        assert_eq!(k("foo bar", 0, "ywP").0, "foo foo bar");
-        assert_eq!(k("abc", 0, "xxu").0, "bc");
-        assert_eq!(k("abc", 0, "xxuu").0, "abc");
-        assert_eq!(k("abc", 0, "xxuu\x12").0, "bc");
-        assert_eq!(k("a b c d", 0, "dw..").0, "d");
-        assert_eq!(k("x\ny", 0, "Ahi⎋j.").0, "xhi\nyhi");
-        assert_eq!(k("abc", 0, "ihi⎋u").0, "abc");
-    }
-
-    #[test]
-    fn insert_commands() {
-        assert_eq!(k("ab", 0, "ix⎋"), ("xab".into(), 0, Mode::Normal));
-        assert_eq!(k("ab", 0, "ax⎋").0, "axb");
-        assert_eq!(k("ab", 1, "Ix⎋").0, "xab");
-        assert_eq!(k("ab", 0, "Ax⎋").0, "abx");
-        assert_eq!(k("  ab", 2, "ox⎋").0, "  ab\n  x");
-        assert_eq!(k("ab", 0, "Ox⎋").0, "x\nab");
-        assert_eq!(k("ab", 0, "i").2, Mode::Insert);
-    }
-
-    #[test]
-    fn visual() {
-        assert_eq!(k("foo bar", 0, "vlld").0, " bar");
-        assert_eq!(k("foo bar", 0, "veyP").0, "foofoo bar");
-        assert_eq!(k("a\nb\nc", 0, "Vjd").0, "c");
-        assert_eq!(k("foo bar", 4, "viwcx⎋").0, "foo x");
-        assert_eq!(k("abc", 0, "vlU").0, "ABc");
-        assert_eq!(k("abc", 0, "v⎋").2, Mode::Normal);
-    }
-}
-
 #[test]
 fn vim_keys_through_the_widget() {
     struct V {
@@ -515,4 +442,158 @@ fn vim_keys_through_the_widget() {
     h.run_steps(2);
     // `j` keeps the column (clamped to "baz"), so `x` takes the z
     assert_eq!(h.state().text, "bar!\nba");
+}
+
+fn press(h: &mut Harness<'static, S>, m: egui::Modifiers, k: Key) {
+    h.key_press_modifiers(m, k);
+    h.run_steps(3);
+}
+
+#[test]
+fn tab_and_shift_tab_indent_every_selected_line() {
+    let mut h = harness_sel("a\nb\nc", Lang::Csharp, Some((0, 3)));
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().text, "    a\n    b\nc");
+    press(&mut h, egui::Modifiers::NONE, Key::Tab);
+    assert_eq!(h.state().text, "        a\n        b\nc");
+    press(&mut h, egui::Modifiers::SHIFT, Key::Tab);
+    assert_eq!(h.state().text, "    a\n    b\nc");
+}
+
+#[test]
+fn shift_tab_outdents_the_line_without_a_selection() {
+    let mut h = harness_in("    a", Lang::Csharp);
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::SHIFT, Key::Tab);
+    assert_eq!(h.state().text, "a");
+}
+
+#[test]
+fn ctrl_slash_toggles_comments_on_the_selected_lines() {
+    let mut h = harness_sel("a\nb", Lang::Csharp, Some((0, 3)));
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::COMMAND, Key::Slash);
+    assert_eq!(h.state().text, "// a\n// b");
+    press(&mut h, egui::Modifiers::COMMAND, Key::Slash);
+    assert_eq!(h.state().text, "a\nb");
+}
+
+#[test]
+fn alt_arrows_move_and_alt_shift_arrows_copy_lines() {
+    let mut h = harness_sel("a\nb", Lang::Spec, Some((0, 0)));
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(h.state().text, "b\na");
+    press(&mut h, egui::Modifiers::ALT, Key::ArrowUp);
+    assert_eq!(h.state().text, "a\nb");
+    press(
+        &mut h,
+        egui::Modifiers::ALT | egui::Modifiers::SHIFT,
+        Key::ArrowDown,
+    );
+    assert_eq!(h.state().text, "a\na\nb");
+}
+
+#[test]
+fn alt_shift_f_formats_the_text() {
+    let mut h = harness_sel("{\na;\n}", Lang::Csharp, Some((0, 0)));
+    h.run_steps(3);
+    press(
+        &mut h,
+        egui::Modifiers::ALT | egui::Modifiers::SHIFT,
+        Key::F,
+    );
+    assert_eq!(h.state().text, "{\n    a;\n}");
+}
+
+#[test]
+fn typed_brackets_close_and_are_stepped_over() {
+    let mut h = harness_in("", Lang::Csharp);
+    h.run_steps(3);
+    h.event(egui::Event::Text("(".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().text, "()");
+    h.event(egui::Event::Text(")".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().text, "()");
+    // Backspace between a pair takes both
+    let mut h = harness_sel("f()", Lang::Csharp, Some((2, 2)));
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::NONE, Key::Backspace);
+    assert_eq!(h.state().text, "f");
+}
+
+#[test]
+fn enter_keeps_the_indentation_in_the_specification_too() {
+    let mut h = harness_in("  Uf: x=1", Lang::Spec);
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().text, "  Uf: x=1\n  ");
+}
+
+#[test]
+fn csharp_completes_keywords_snippets_and_words_in_the_text() {
+    let labels = |before: &str, typed: &str| suggestions(before, typed, Lang::Csharp);
+    assert!(labels("", "fore").contains(&"foreach".to_string()));
+    assert!(labels("", "Console.W").contains(&"Console.WriteLine".to_string()));
+    assert!(labels("int counter = 0;\n", "cou").contains(&"counter".to_string()));
+    // one char is too little to bother with, and nothing in comments
+    assert!(labels("", "f").is_empty());
+    assert!(labels("// ", "fore").is_empty());
+}
+
+#[test]
+fn completed_snippets_follow_the_indentation() {
+    let mut h = harness_in("    ", Lang::Csharp);
+    h.run_steps(3);
+    h.event(egui::Event::Text("whi".into()));
+    h.run_steps(3);
+    h.key_press(Key::Tab);
+    h.run_steps(3);
+    assert_eq!(h.state().text, "    while ()\n    {\n        \n    }");
+}
+
+#[test]
+fn vim_equals_formats_through_the_widget() {
+    struct V {
+        text: String,
+        comp: Completion,
+        vim: Vim,
+        first: bool,
+    }
+    let id = Id::unique("t-vim-equals");
+    let mut h = Harness::builder()
+        .with_context_setup(crate::app::fonts)
+        .build_ui_state(
+            move |ui, s: &mut V| {
+                if s.first {
+                    s.first = false;
+                    set_cursor(ui.ctx(), id, 0);
+                }
+                code_editor(
+                    ui,
+                    id,
+                    &mut s.text,
+                    Lang::Csharp,
+                    &[],
+                    &[],
+                    &mut s.comp,
+                    "",
+                    Some(&mut s.vim),
+                );
+            },
+            V {
+                text: "{\na;\n}".into(),
+                comp: Completion::default(),
+                vim: Vim::default(),
+                first: true,
+            },
+        );
+    h.run_steps(3);
+    for t in ["g", "g", "=", "G"] {
+        h.event(egui::Event::Text(t.into()));
+        h.run_steps(2);
+    }
+    assert_eq!(h.state().text, "{\n    a;\n}");
 }

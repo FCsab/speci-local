@@ -292,7 +292,7 @@ fn indent_flow_rows(text: &str) -> (String, Vec<usize>) {
                 None if matches!(c, '"' | '\'')
                     && (prev.is_whitespace() || "[{,:".contains(prev)) =>
                 {
-                    quote = Some(c)
+                    quote = Some(c);
                 }
                 None if c == '#' && prev.is_whitespace() => break,
                 // `[` opens a list only where a value starts (`O'Brien[` is plain text)

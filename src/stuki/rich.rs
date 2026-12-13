@@ -82,14 +82,6 @@ impl Rich {
         }
     }
 
-    /// `styles` padded / cut to the text length (after an edit, before [`Rich::edited`] runs).
-    pub fn styles_for(&self, text: &str) -> Vec<Style> {
-        let n = text.chars().count();
-        let mut s = self.styles.clone();
-        s.resize(n, Style::default());
-        s
-    }
-
     /// The text was changed from `old` (by typing): keep the colors of the untouched parts, and give
     /// typed characters the color of the character before them, as a browser does.
     pub fn edited(&mut self, old: &str) {
@@ -216,7 +208,7 @@ impl Rich {
                             match k.trim().to_ascii_lowercase().as_str() {
                                 "color" => cur.color = parse_color(v).or(cur.color),
                                 "background-color" | "background" => {
-                                    cur.bg = parse_color(v).or(cur.bg)
+                                    cur.bg = parse_color(v).or(cur.bg);
                                 }
                                 _ => {}
                             }
