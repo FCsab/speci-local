@@ -140,9 +140,9 @@ impl Stuki {
                 if let Some(t) = self.program.text_mut(key) {
                     t.paint(a, b, |s| {
                         if pal == Pal::Text {
-                            s.color = c
+                            s.color = c;
                         } else {
-                            s.bg = c
+                            s.bg = c;
                         }
                     });
                 }

@@ -21,6 +21,16 @@ pub struct Diagnostic {
     pub doc: &'static str,
 }
 
+/// Where the first of the diagnostics is, for a status line: ` (line 3: title)`, ` (title)` when it
+/// has no line, nothing for none.
+pub fn at(diagnostics: &[Diagnostic]) -> String {
+    match diagnostics.first() {
+        Some(d) if d.line > 0 => format!(" (line {}: {})", d.line, d.title),
+        Some(d) => format!(" ({})", d.title),
+        None => String::new(),
+    }
+}
+
 /// The English edition of the documentation book.
 pub const DOCS: &str = "https://fcsab.web.elte.hu/en/";
 
@@ -246,5 +256,19 @@ mod tests {
         let d = Diagnostic::plain("No position");
         assert_eq!((d.pane, d.line), (Pane::None, 0));
         assert_eq!(d.render("spec", "data"), "No position");
+    }
+}
+
+#[cfg(test)]
+mod at_tests {
+    use super::*;
+
+    #[test]
+    fn says_where_the_first_diagnostic_is() {
+        assert_eq!(at(&[]), "");
+        let with_line = Diagnostic::new(3, 5, "missing Be:");
+        assert_eq!(at(&[with_line]), " (line 3: missing Be:)");
+        let no_line = Diagnostic::plain("empty");
+        assert_eq!(at(&[no_line]), " (empty)");
     }
 }

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Formulas are parsed and evaluated recursively, so their depth is limited: whatever the text,
 //! the answer is a message, never a stack overflow (which would take the whole editor down).
 

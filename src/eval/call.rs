@@ -140,14 +140,27 @@ impl Eval<'_> {
         for a in args {
             vals.push(self.eval(a, env)?);
         }
+        self.call_values(e, name, vals, env)
+    }
+
+    /// A call of a function of the specification with the values of its arguments.
+    pub(super) fn call_values(
+        &mut self,
+        e: &Expr,
+        name: &str,
+        vals: Vec<Value>,
+        env: &mut Env,
+    ) -> R<Value> {
         if let Some(answer) = self.calls.and_then(|calls| calls(name, &vals, env)) {
             return answer;
         }
         let spec = self.spec;
-        let (name, f) = spec
-            .funcs
-            .get_key_value(name)
-            .expect("checked by the parser");
+        let Some((name, f)) = spec.funcs.get_key_value(name) else {
+            return Err(self.err(
+                e,
+                format!("`{name}` is not a function of the specification"),
+            ));
+        };
         if self.depth > MAX_DEPTH {
             return Err(self
                 .err(e, format!("`{name}` calls itself too deeply"))

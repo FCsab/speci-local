@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 //! Whatever is typed, the parser and the evaluator answer with a verdict or a message: they
 //! never panic. Valid specifications and test cases are damaged in many small ways (the states
 //! a text goes through while it is being typed) and run.
@@ -213,9 +215,10 @@ fn damaged_documents_never_panic() {
                     _ => (damage(spec, &mut rng), damage(data, &mut rng)),
                 };
                 let shown = format!("--- specification\n{s}\n--- test case\n{d}");
-                if std::panic::catch_unwind(|| exercise(&s, &d)).is_err() {
-                    panic!("panicked on:\n{shown}");
-                }
+                assert!(
+                    !std::panic::catch_unwind(|| exercise(&s, &d)).is_err(),
+                    "panicked on:\n{shown}"
+                );
             }
         }
     });

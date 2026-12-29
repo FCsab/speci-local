@@ -72,7 +72,7 @@ pub(super) fn lex(src: &str, orig: &str, from: usize, to: usize) -> Result<Vec<T
                 start,
                 end,
                 text: src[start..end].to_string(),
-            })
+            });
         };
         if c.is_alphabetic() || c == '_' {
             let mut end = i;
@@ -112,7 +112,13 @@ pub(super) fn lex(src: &str, orig: &str, from: usize, to: usize) -> Result<Vec<T
                         break;
                     }
                 }
-                push(&mut toks, Tok::Real(s[i..end].parse().unwrap()), at(end));
+                let v = s[i..end].parse::<f64>().map_err(|_| {
+                    let (l, c) = line_col(orig, start);
+                    Diagnostic::new(l, c, "Malformed number")
+                        .doc("ch02-02-lexical.html")
+                        .explain("A real number is written like `2.5`.")
+                })?;
+                push(&mut toks, Tok::Real(v), at(end));
             } else {
                 let v = s[i..end].parse::<i64>().map_err(|_| {
                     let (l, c) = line_col(orig, start);
@@ -203,9 +209,9 @@ pub(super) fn strip_comments(src: &str) -> Result<String, Diagnostic> {
             for ch in rest[..n].chars() {
                 // keep byte length identical: pad multi-byte chars with spaces
                 if ch == '\n' {
-                    out.push('\n')
+                    out.push('\n');
                 } else {
-                    out.extend(std::iter::repeat_n(' ', ch.len_utf8()))
+                    out.extend(std::iter::repeat_n(' ', ch.len_utf8()));
                 }
             }
             rest = &rest[n..];

@@ -1,24 +1,29 @@
 //! Vim keybindings for the code editor: Normal, Insert, Visual and Visual-line modes.
 //!
-//! The keys are taken from the input before the `TextEdit` sees them. Insert mode leaves
-//! everything to the `TextEdit` except Escape; the other modes run the keys as commands
-//! on the text and the cursor.
+//! The engine is the one both front ends share: the window app (`editor::vim`) and the terminal
+//! UI feed it keys through [`Vim::feed`] on a char buffer. Insert mode typing is left to the
+//! caller; the other modes run the keys as commands.
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, Event, Id, Key, Modifiers, text::CCursor, text::CCursorRange};
-
-use super::{cursor_of, set_cursor};
+use crate::edit::{self, Syntax};
 
 mod keys;
 mod text;
 
 use text::*;
 
-const ESC: char = '\x1b';
-const ENTER: char = '\r';
-const BACK: char = '\x08';
-const CTRL_R: char = '\x12';
+pub use text::clamp_normal;
+
+/// Which editor the undo history belongs to.
+pub type Id = u64;
+
+pub const ESC: char = '\x1b';
+pub const ENTER: char = '\r';
+pub const BACK: char = '\x08';
+pub const CTRL_R: char = '\x12';
+pub const CTRL_A: char = '\x01';
+pub const CTRL_X: char = '\x18';
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
@@ -30,17 +35,17 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
-            Mode::Normal => "NORMAL",
-            Mode::Insert => "INSERT",
-            Mode::Visual => "VISUAL",
-            Mode::VisualLine => "V-LINE",
+            Self::Normal => "NORMAL",
+            Self::Insert => "INSERT",
+            Self::Visual => "VISUAL",
+            Self::VisualLine => "V-LINE",
         }
     }
 
-    fn visual(self) -> bool {
-        matches!(self, Mode::Visual | Mode::VisualLine)
+    pub const fn visual(self) -> bool {
+        matches!(self, Self::Visual | Self::VisualLine)
     }
 }
 
@@ -83,8 +88,9 @@ struct Ed {
 }
 
 impl Ed {
-    fn new(text: &str, p: usize) -> Ed {
-        Ed {
+    #[cfg(test)]
+    fn new(text: &str, p: usize) -> Self {
+        Self {
             t: text.chars().collect(),
             p,
             changed: false,
@@ -99,7 +105,7 @@ impl Ed {
 
 #[derive(Default)]
 pub struct Vim {
-    pub mode: Mode,
+    mode: Mode,
     /// Keys of the command typed so far.
     keys: Vec<char>,
     reg: String,
@@ -114,7 +120,8 @@ pub struct Vim {
     /// Visual mode: where the selection started, and the cursor.
     anchor: usize,
     cur: usize,
-    /// Visual mode: the cursor range last written, to notice mouse clicks.
+    /// Visual mode: the selection last handed to the host, so a host with a pointer can notice
+    /// that the user moved the cursor with the mouse ([`Vim::shown`]).
     shown: Option<(usize, usize)>,
     hist: HashMap<Id, History>,
     id: Option<Id>,
@@ -124,11 +131,20 @@ pub struct Vim {
     /// Recording the text typed in Insert mode for `.`: (start, text length at start).
     typing: Option<(usize, usize)>,
     replaying: bool,
+    /// The language of the text: the indentation unit and what `=` makes of the lines.
+    syntax: Syntax,
+    /// How many levels a Visual `>` or `<` shifts.
+    times: usize,
+    /// No modal editing: the host types like in an ordinary editor, and this stays in Insert.
+    simple: bool,
 }
 
 impl Vim {
     /// Text for the status bar: the mode and a half-typed command.
     pub fn status(&self) -> String {
+        if self.simple {
+            return "EDIT".into();
+        }
         let keys: String = self.keys.iter().filter(|c| !c.is_control()).collect();
         if keys.is_empty() {
             self.mode.label().into()
@@ -144,8 +160,23 @@ impl Vim {
         self.shown = None;
     }
 
-    pub fn inserting(&self) -> bool {
-        self.mode == Mode::Insert
+    pub const fn inserting(&self) -> bool {
+        self.simple || matches!(self.mode, Mode::Insert)
+    }
+
+    /// Tell the engine what kind of text the next keys act on.
+    pub const fn set_syntax(&mut self, syntax: Syntax) {
+        self.syntax = syntax;
+    }
+
+    /// Turn the modal editing off (`true`: the editors take plain typing) or on again.
+    pub fn set_simple(&mut self, on: bool) {
+        self.simple = on;
+        self.reset();
+    }
+
+    pub const fn is_simple(&self) -> bool {
+        self.simple
     }
 
     /// Where to paint the block cursor (Visual modes; Normal mode uses the text cursor).
@@ -153,67 +184,117 @@ impl Vim {
         self.mode.visual().then_some(self.cur)
     }
 
-    /// Run the keys of this frame. Call before the `TextEdit` is shown, while it has focus.
-    pub fn handle(&mut self, ctx: &egui::Context, id: Id, text: &mut String) {
+    /// Run one key in Normal / Visual mode on `text` (a char buffer) with the cursor `*p`.
+    /// Returns true when the text changed. In Insert mode the caller types; it calls
+    /// [`Vim::escape`] to leave.
+    pub fn feed(&mut self, id: Id, text: &mut Vec<char>, p: &mut usize, k: char) -> bool {
+        self.focus(id);
+        let start = if self.mode.visual() { self.cur } else { *p };
+        let mut ed = Ed {
+            t: std::mem::take(text),
+            p: start,
+            changed: false,
+        };
+        self.press(&mut ed, k);
+        ed.p = ed.p.min(ed.t.len());
+        match self.mode {
+            Mode::Insert => *p = ed.p,
+            Mode::Normal => *p = clamp_normal(&ed.t, ed.p),
+            Mode::Visual | Mode::VisualLine => {
+                self.anchor = self.anchor.min(ed.t.len());
+                self.cur = ed.p;
+                *p = ed.p;
+            }
+        }
+        *text = ed.t;
+        ed.changed
+    }
+
+    /// Another editor got the focus: its text is the one the next keys act on, so a Visual
+    /// selection and a half-typed command of the previous one are dropped.
+    pub fn focus(&mut self, id: Id) {
         if self.id != Some(id) {
-            // another editor got the focus
             if self.mode.visual() {
                 self.mode = Mode::Normal;
             }
             self.keys.clear();
             self.id = Some(id);
         }
-        let n = text.chars().count();
-        let (a, b) = cursor_of(ctx, id).unwrap_or((n, n));
-        if self.mode == Mode::Insert {
-            let esc = ctx.input_mut(|i| {
-                i.consume_key(Modifiers::NONE, Key::Escape)
-                    || i.consume_key(Modifiers::CTRL, Key::OpenBracket)
-            });
-            if esc {
-                let mut ed = Ed::new(text, b);
-                self.leave_insert(&mut ed);
-                set_cursor(ctx, id, clamp_normal(&ed.t, ed.p));
-            }
-            return;
-        }
-        if self.mode.visual() && self.shown != Some((a, b)) {
-            // the mouse moved the cursor
-            self.mode = Mode::Normal;
-        }
-        let keys = take_keys(ctx);
-        if !self.mode.visual() && a != b && keys.is_empty() {
-            // a selection made with the mouse: leave it alone until a key comes
-            return;
-        }
-        let p = if self.mode.visual() { self.cur } else { b };
-        let mut ed = Ed::new(text, p);
-        for k in keys {
-            self.press(&mut ed, k);
-        }
-        if ed.changed {
-            *text = ed.t.iter().collect();
-        }
-        self.show(ctx, id, &mut ed);
     }
 
-    /// Write the cursor (or the visual selection) back to the `TextEdit`.
-    fn show(&mut self, ctx: &egui::Context, id: Id, ed: &mut Ed) {
-        let t = &ed.t;
-        ed.p = ed.p.min(t.len());
-        self.shown = None;
-        match self.mode {
-            Mode::Insert => set_cursor(ctx, id, ed.p),
-            Mode::Normal => set_cursor(ctx, id, clamp_normal(t, ed.p)),
-            Mode::Visual | Mode::VisualLine => {
-                self.anchor = self.anchor.min(t.len());
-                self.cur = ed.p;
-                let (s, e) = self.selection(t, ed.p);
-                let (pri, sec) = if ed.p >= self.anchor { (e, s) } else { (s, e) };
-                set_range(ctx, id, pri, sec);
-                self.shown = Some((s, e));
-            }
+    /// Leave Insert mode (Escape), recording the typed text for `.`.
+    pub fn escape(&mut self, id: Id, text: &mut Vec<char>, p: &mut usize) {
+        if self.simple {
+            return;
         }
+        self.id = Some(id);
+        let mut ed = Ed {
+            t: std::mem::take(text),
+            p: *p,
+            changed: false,
+        };
+        self.leave_insert(&mut ed);
+        *p = clamp_normal(&ed.t, ed.p);
+        *text = ed.t;
+    }
+
+    /// Entering Insert mode needs an undo point and the text typed afterwards is recorded.
+    pub const fn pending(&self) -> bool {
+        !self.keys.is_empty()
+    }
+
+    /// The half-typed command (`g`, `2d`, …).
+    pub fn pending_keys(&self) -> String {
+        self.keys.iter().filter(|c| !c.is_control()).collect()
+    }
+
+    pub const fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn id_is(&self, id: Id) -> bool {
+        self.simple || self.id == Some(id)
+    }
+
+    pub const fn is_visual(&self) -> bool {
+        self.mode.visual()
+    }
+
+    pub fn in_visual_of(&self, id: Id) -> bool {
+        self.mode.visual() && self.id == Some(id)
+    }
+
+    /// The selection `s..e` (chars) in a Visual mode.
+    pub fn visual_range(&self, t: &[char], p: usize) -> Option<(usize, usize)> {
+        self.mode.visual().then(|| self.selection(t, p))
+    }
+
+    /// Where the Visual selection started (the cursor is the other end).
+    pub const fn anchor(&self) -> usize {
+        self.anchor
+    }
+
+    /// The selection last handed to the host (see [`Vim::set_shown`]).
+    pub const fn shown(&self) -> Option<(usize, usize)> {
+        self.shown
+    }
+
+    /// Remember the selection the host just wrote to its widget, to notice later that the
+    /// pointer moved it.
+    pub const fn set_shown(&mut self, sel: Option<(usize, usize)>) {
+        self.shown = sel;
+    }
+
+    /// Leave Visual mode: the host saw the cursor move by other means (a mouse click).
+    pub const fn drop_visual(&mut self) {
+        self.mode = Mode::Normal;
+    }
+
+    /// Forget every undo history (the editors' texts were replaced).
+    pub fn forget(&mut self) {
+        self.hist.clear();
+        self.keys.clear();
+        self.mode = Mode::Normal;
     }
 
     /// The selected chars `s..e` in a Visual mode.
@@ -275,7 +356,7 @@ impl Vim {
             return;
         }
         self.saved = true;
-        let h = self.hist.entry(self.id.unwrap_or(Id::NULL)).or_default();
+        let h = self.hist.entry(self.id.unwrap_or(0)).or_default();
         h.undo.push((ed.t.iter().collect(), ed.p));
         if h.undo.len() > 500 {
             h.undo.remove(0);
@@ -284,7 +365,7 @@ impl Vim {
     }
 
     fn undo(&mut self, ed: &mut Ed, n: usize, redo: bool) {
-        let h = self.hist.entry(self.id.unwrap_or(Id::NULL)).or_default();
+        let h = self.hist.entry(self.id.unwrap_or(0)).or_default();
         for _ in 0..n {
             let now: String = ed.t.iter().collect();
             let (from, to) = if redo {
@@ -323,7 +404,7 @@ impl Vim {
             ed.p -= 1;
         }
         // entering and leaving Insert mode without typing is no undo step
-        let h = self.hist.entry(self.id.unwrap_or(Id::NULL)).or_default();
+        let h = self.hist.entry(self.id.unwrap_or(0)).or_default();
         let now: String = ed.t.iter().collect();
         if h.undo.last().is_some_and(|(s, _)| *s == now) {
             h.undo.pop();
@@ -387,28 +468,18 @@ impl Vim {
                 }
                 self.mode = Mode::Insert;
             }
-            '>' | '<' => {
+            '>' | '<' | '=' => {
                 self.save(ed);
                 let first = line_no(&ed.t, s);
                 let last = line_no(&ed.t, if line || e == s { e } else { e - 1 });
-                for n in first..=last {
-                    let st = line_start_n(&ed.t, n);
-                    let en = le(&ed.t, st);
-                    if op == '>' {
-                        if en > st {
-                            ed.splice(st, st, &[' ', ' ']);
-                        }
-                    } else {
-                        let drop = if ed.t.get(st) == Some(&'\t') {
-                            1
-                        } else {
-                            ed.t[st..en]
-                                .iter()
-                                .take(2)
-                                .take_while(|c| **c == ' ')
-                                .count()
-                        };
-                        ed.splice(st, st + drop, &[]);
+                if op == '=' {
+                    let before = ed.t.clone();
+                    edit::reindent_lines(&mut ed.t, first, last, self.syntax, (0, 0));
+                    ed.changed |= ed.t != before;
+                } else {
+                    let unit = self.syntax.unit();
+                    for _ in 0..self.times.max(1) {
+                        self.shift(ed, op == '>', first, last, unit);
                     }
                 }
                 ed.p = fnb(&ed.t, line_start_n(&ed.t, first));
@@ -429,6 +500,64 @@ impl Vim {
             }
             _ => {}
         }
+    }
+
+    /// Shift lines `first..=last` one level right or left.
+    fn shift(&mut self, ed: &mut Ed, right: bool, first: usize, last: usize, unit: usize) {
+        for n in first..=last {
+            let st = line_start_n(&ed.t, n);
+            let en = le(&ed.t, st);
+            if right {
+                if en > st {
+                    ed.splice(st, st, &vec![' '; unit]);
+                }
+            } else {
+                let drop = if ed.t.get(st) == Some(&'\t') {
+                    1
+                } else {
+                    ed.t[st..en]
+                        .iter()
+                        .take(unit)
+                        .take_while(|c| **c == ' ')
+                        .count()
+                };
+                ed.splice(st, st + drop, &[]);
+            }
+        }
+    }
+
+    /// `Ctrl-A` / `Ctrl-X`: add to the number under or after the cursor.
+    fn increment(&mut self, ed: &mut Ed, delta: i64) {
+        let p = ed.p.min(ed.t.len());
+        let (l0, l1) = (ls(&ed.t, p), le(&ed.t, p));
+        let digit = |c: char| c.is_ascii_digit();
+        let start = if p < l1 && digit(ed.t[p]) {
+            let mut a = p;
+            while a > l0 && digit(ed.t[a - 1]) {
+                a -= 1;
+            }
+            Some(a)
+        } else {
+            (p..l1).find(|&i| digit(ed.t[i]))
+        };
+        let Some(a) = start else { return };
+        let mut b = a;
+        while b < l1 && digit(ed.t[b]) {
+            b += 1;
+        }
+        // a minus sign counts unless it joins two words (`i-1`)
+        let neg = a > l0
+            && ed.t[a - 1] == '-'
+            && (a - 1 == l0
+                || !(ed.t[a - 2].is_alphanumeric() || matches!(ed.t[a - 2], '_' | ')' | ']')));
+        let digits: String = ed.t[a..b].iter().collect();
+        let Ok(v) = digits.parse::<i64>() else { return };
+        let v = if neg { -v } else { v };
+        self.save(ed);
+        let at = if neg { a - 1 } else { a };
+        let new: Vec<char> = v.saturating_add(delta).to_string().chars().collect();
+        ed.splice(at, b, &new);
+        ed.p = at + new.len() - 1;
     }
 
     fn put(&mut self, ed: &mut Ed, before: bool, n: usize) {
@@ -490,76 +619,27 @@ impl Vim {
     }
 }
 
-/// The keys of this frame as chars, removed from the input so the `TextEdit` doesn't see them.
-fn take_keys(ctx: &egui::Context) -> Vec<char> {
-    ctx.input_mut(|i| {
-        let mut out = vec![];
-        i.events.retain(|e| match e {
-            Event::Text(t) => {
-                out.extend(t.chars());
-                false
-            }
-            Event::Key {
-                key,
-                pressed,
-                modifiers,
-                ..
-            } => {
-                if !pressed {
-                    return false;
-                }
-                let k = if modifiers.command || modifiers.ctrl {
-                    match key {
-                        Key::R => Some(CTRL_R),
-                        Key::OpenBracket => Some(ESC),
-                        Key::Z if modifiers.shift => Some(CTRL_R),
-                        Key::Z => Some('u'),
-                        _ => None,
-                    }
-                } else {
-                    match key {
-                        Key::Escape => Some(ESC),
-                        Key::Enter => Some(ENTER),
-                        Key::Backspace => Some(BACK),
-                        Key::ArrowLeft => Some('h'),
-                        Key::ArrowRight => Some('l'),
-                        Key::ArrowUp => Some('k'),
-                        Key::ArrowDown => Some('j'),
-                        Key::Home => Some('0'),
-                        Key::End => Some('$'),
-                        Key::Delete => Some('x'),
-                        _ => None,
-                    }
-                };
-                out.extend(k);
-                false
-            }
-            Event::Paste(_) | Event::Cut | Event::Ime(_) => false,
-            _ => true,
-        });
-        out
-    })
-}
-
-fn set_range(ctx: &egui::Context, id: Id, primary: usize, secondary: usize) {
-    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
-    let (mut a, mut b) = (CCursor::default(), CCursor::default());
-    a.index.0 = primary;
-    b.index.0 = secondary;
-    state.cursor.set_char_range(Some(CCursorRange {
-        primary: a,
-        secondary: b,
-        h_pos: None,
-    }));
-    state.store(ctx, id);
-}
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
-pub(super) fn run_keys(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
+fn run_keys(text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
+    run_keys_in(Syntax::Plain, text, p, keys)
+}
+
+/// Like `run_keys` in a text of the given kind; `⇑` is Ctrl-A and `⇓` Ctrl-X.
+#[cfg(test)]
+fn run_keys_in(syntax: Syntax, text: &str, p: usize, keys: &str) -> (String, usize, Mode) {
     let mut v = Vim::default();
+    v.set_syntax(syntax);
     let mut ed = Ed::new(text, p);
     for k in keys.chars() {
-        let k = if k == '⎋' { ESC } else { k };
+        let k = match k {
+            '⎋' => ESC,
+            '⇑' => CTRL_A,
+            '⇓' => CTRL_X,
+            k => k,
+        };
         if v.mode == Mode::Insert {
             if k == ESC {
                 v.leave_insert(&mut ed);

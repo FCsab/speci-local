@@ -52,12 +52,9 @@ impl Machine<'_> {
                 "`{name}` calls itself too deeply: the recursion probably never stops"
             )));
         }
-        let spec = &self.run.spec;
-        let mut env: Env = caller
-            .iter()
-            .filter(|(n, _)| spec.decl(n).is_some())
-            .map(|(n, v)| (n.clone(), v.clone()))
-            .collect();
+        // Functions see the caller's context too, including loop and pattern index variables,
+        // just as the specification evaluator does; parameters shadow those names.
+        let mut env = caller.clone();
         for (p, v) in r.params.iter().zip(args) {
             env.insert(p.clone(), v.clone());
         }

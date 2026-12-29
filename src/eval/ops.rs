@@ -31,7 +31,7 @@ impl Eval<'_> {
             return Ok(Str(format!("{s}{t}")));
         }
         if !x.is_num() || !y.is_num() {
-            let (bad, v) = if !x.is_num() { (a, &x) } else { (b, &y) };
+            let (bad, v) = if x.is_num() { (b, &y) } else { (a, &x) };
             return Err(self
                 .err(
                     e,
@@ -135,6 +135,8 @@ impl Eval<'_> {
                     .hint("Guard it with an implication like `van -> …`."));
             }
             (Value::Str(p), Value::Str(q)) => p.cmp(q),
+            // whole numbers compare exactly: through `f64` the neighbours of 2^63 look equal
+            (Value::Int(p), Value::Int(q)) => p.cmp(q),
             _ if x.is_num() && y.is_num() => {
                 x.num().partial_cmp(&y.num()).unwrap_or(Ordering::Equal)
             }
