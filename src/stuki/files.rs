@@ -21,6 +21,7 @@ impl Stuki {
         self.redo.clear();
         self.after_history();
         self.focus_diagram = None;
+        self.rename = None;
         self.last_text = None;
         self.editing = None;
     }
@@ -38,6 +39,7 @@ impl Stuki {
         self.selected = None;
         self.drag = None;
         self.focus_diagram = None;
+        self.rename = None;
         self.last_text = None;
         self.editing = None;
         self.status = message.into();

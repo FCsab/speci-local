@@ -138,21 +138,37 @@ impl App {
         }
     }
 
-    /// Specification / Stuki tabs.
+    /// Specification / Stuki tabs, and the optional split view on wide windows.
     fn tool_tabs(&mut self, ui: &mut egui::Ui) {
         let short = self.narrow;
-        ui.selectable_value(
-            &mut self.tool,
-            Tool::Spec,
-            if short {
-                format!("{I_SPEC} Spec")
-            } else {
-                format!("{I_SPEC}  Specification")
-            },
-        )
-        .on_hover_text("Specification editor with test cases");
-        ui.selectable_value(&mut self.tool, Tool::Stuki, format!("{I_STUKI}  Stuki"))
-            .on_hover_text("Structogram editor (saved in the same .sp file)");
+        let spec = if short {
+            format!("{I_SPEC} Spec")
+        } else {
+            format!("{I_SPEC}  Specification")
+        };
+        if ui
+            .selectable_label(!self.split && self.tool == Tool::Spec, spec)
+            .on_hover_text("Specification editor with test cases")
+            .clicked()
+        {
+            self.tool = Tool::Spec;
+            self.split = false;
+        }
+        if ui
+            .selectable_label(
+                !self.split && self.tool == Tool::Stuki,
+                format!("{I_STUKI}  Stuki"),
+            )
+            .on_hover_text("Structogram editor (saved in the same .sp file)")
+            .clicked()
+        {
+            self.tool = Tool::Stuki;
+            self.split = false;
+        }
+        if !short {
+            ui.toggle_value(&mut self.split, "Split view")
+                .on_hover_text("Show the specification and the structograms side by side");
+        }
     }
 
     /// The task title, at most `width` wide, then the unsaved-changes dot (for the whole project).
@@ -225,7 +241,7 @@ impl App {
         theme_buttons(ui, true);
         self.settings_menu(ui);
         ui.separator();
-        if self.tool == Tool::Spec {
+        if self.tool == Tool::Spec || (self.split && !self.narrow) {
             self.vim_toggle(ui);
             ui.separator();
             ui.toggle_value(&mut self.show_v, I_VIEW)

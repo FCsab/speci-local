@@ -278,7 +278,11 @@ impl<'a> Eval<'a> {
                 self.push_scope(var);
                 let r = self.pattern(e, name, var, lo, hi.as_ref(), args, env);
                 self.pop_scope(1);
-                restore(env, var, old);
+                // Like the online editor, leave a new index variable visible after the pattern
+                // (an existing variable of the same name is shadowed and then restored).
+                if old.is_some() {
+                    restore(env, var, old);
+                }
                 r
             }
             ExprKind::Cases(arms, otherwise) => {
@@ -493,7 +497,9 @@ impl<'a> Eval<'a> {
         self.push_scope(var);
         let r = self.quant_loop(all, var, l..=h, body, env);
         self.pop_scope(1);
-        restore(env, var, old);
+        if old.is_some() {
+            restore(env, var, old);
+        }
         r
     }
 

@@ -20,7 +20,7 @@ Windowson, Linuxon, macOS-en és Androidon fut, egyetlen Rust kódbázisból ([e
 - [Telepítés](#telepítés)
 - [Víruskereső-figyelmeztetések](#víruskereső-figyelmeztetések)
 - [Gyors kezdés](#gyors-kezdés)
-- [Újdonságok (v1.0)](#újdonságok-v10)
+- [Újdonságok (v1.1)](#újdonságok-v11)
 - [Specifikációk](#specifikációk)
 - [Stuki (struktogramok)](#stuki-struktogramok)
 - [Fájlok és megosztás](#fájlok-és-megosztás)
@@ -90,9 +90,15 @@ Ha így sem érzed biztonságosnak egy letöltött program futtatását, fordít
 4. Válts a **Stuki** fülre, és rajzold meg a megszámolás algoritmusát struktogramként.
 5. Nyomd meg a **Run tests** gombot: a struktogram lefut ugyanazon a teszteseten, és saját zöld jelet kap.
 
-## Újdonságok (v1.0)
+## Újdonságok (v1.1)
 
-A v1.0.1-ben:
+A v1.1.0-ben:
+
+- **Osztott nézet:** a Specification / Stuki fülek melletti **Split view** gomb széles ablakon egymás mellett mutatja a specifikációszerkesztőt és a struktogramszerkesztőt (a választóvonal húzható). Bármelyik fülre kattintva kilépsz az osztott nézetből.
+- **Egy projektfájl bármelyik fülről:** az Új, Megnyitás, Mentés és Mentés másként a Stuki fülről is a teljes `.sp` projekten (specifikáció, tesztesetek és struktogramok) dolgozik, és a mentett fájl követi a feladat címét átnevezéskor. A struktogramok a hover-sáv **N** gombjával, a jobb klikkes menüből vagy a függvényfejben lévő név szerkesztésével nevezhetők át.
+- **Tételindexek kontextusa:** egy beépített tétel vagy kvantor indexváltozója a függvény vagy feltétel további részében is felismerhető, ahogy az online szerkesztő kontextusában, és a tétel után megtartja az utolsó értékét.
+
+A v1.0.1 újdonságai:
 
 - A beállítások menü **Open in web editor** és **Copy web editor link** pontja megnyitja az aktuális specifikációt vagy struktogramokat az ELTE webes szerkesztőjében; a beillesztés a specifikációszerkesztő `?data=` linkjeit is beolvassa.
 - Hiba, ha egy függvény törzse több eredményt adó tétel (például `f:N->N, f(i)=FELTMAX(…)`), ahogy a webes szerkesztőben is; vegyél ki belőle egy részt `.3`-mal, vagy sorold fel az összes részt az értékkészletben.
@@ -151,7 +157,7 @@ Azt is elutasítja, amit az online szerkesztő elutasít: `→`, `∧`/`∨`, `A
 
 ## Stuki (struktogramok)
 
-A két szerkesztő között az eszköztár **Specification** / **Stuki** füleivel lehet váltani. Mindkét fülnek saját fájlja van, és az Új, Megnyitás, Mentés, Másolás és Beillesztés (és a billentyűparancsaik) mindig az aktuális fülre vonatkoznak.
+A két szerkesztő között az eszköztár **Specification** / **Stuki** füleivel lehet váltani; a **Split view** széles ablakon egymás mellett mutatja mindkettőt. Az Új, Megnyitás és Mentés bármelyik fülről a teljes `.sp` projekten (specifikáció, tesztesetek és struktogramok) dolgozik.
 
 ### Szerkesztés
 
@@ -161,7 +167,7 @@ A két szerkesztő között az eszköztár **Specification** / **Stuki** füleiv
   - Egy elemre kattintva kijelölöd; a ↑ / ↓ gombok a kijelölt elem fölé vagy alá szúrnak be.
 - A szövegek helyben szerkeszthetők. Egy elemet az üres részénél vagy a sarkában lévő fogantyúnál fogva lehet mozgatni. Törölni a piros ✕-szel, a Delete billentyűvel, vagy a struktogramokon kívülre ejtve lehet.
 - Egy többirányú elágazás fölé víve az egeret megjelenik a **+C** / **+D** (új eset / az egyébként-ág).
-- Egy struktogram fölé víve az egeret megjelenik a **✕ F V R**: törlés, a függvényfej, a lokális deklarációk és a visszatérési érték megjelenítése. A zöld **+** új struktogramot ad hozzá.
+- Egy struktogram fölé víve az egeret megjelenik a **✕ F V R N**: törlés, a függvényfej, a lokális deklarációk, a visszatérési érték megjelenítése és átnevezés (a név a fejlécben és a jobb klikkes menüben is szerkeszthető). A zöld **+** új struktogramot ad hozzá.
 - **Visszavonás / újra** a gombokkal vagy a Ctrl+Z / Ctrl+Y billentyűkkel.
 
 ### Run tests

@@ -688,3 +688,54 @@ fn leaves(n: egui_kittest::Node<'_>, clip: egui::Rect, out: &mut Vec<(String, eg
         leaves(c, clip, out);
     }
 }
+
+/// Issue #21: saving from the Stuki tab works on the whole project, and a renamed task's file
+/// follows the new title from there too.
+#[test]
+fn saving_from_stuki_tab_writes_the_project_and_renames_its_file() {
+    use crate::stuki::rich::Rich;
+    let dir = TempDir::new("stuki-save");
+    let file = |name: &str| dir.0.join(name);
+    let mut h = harness([1360.0, 900.0]);
+    h.state_mut().tool = Tool::Stuki;
+    h.state_mut().doc.title = "First".into();
+    h.state_mut().stuki.program.diagrams[0].name = Rich::plain("Chart");
+    h.run_steps(2);
+    h.state_mut().save_to(file("First"));
+    assert!(file("First.sp").exists() && !h.state().dirty());
+    let saved = std::fs::read_to_string(file("First.sp")).unwrap();
+    assert!(saved.contains("/*--- stuki ---") && saved.contains("Chart"));
+
+    h.state_mut().doc.title = "Second".into();
+    h.state_mut().stuki.program.diagrams[0].name = Rich::plain("Second chart");
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().path,
+        Some(file("Second.sp")),
+        "{}",
+        h.state().status
+    );
+    assert!(!file("First.sp").exists() && !h.state().dirty());
+    let saved = std::fs::read_to_string(file("Second.sp")).unwrap();
+    assert!(saved.contains("// title: Second\n"));
+    assert!(saved.contains("Second chart"));
+}
+
+/// Issue #18: the optional split view shows the specification and the structograms together.
+#[test]
+fn split_view_shows_both_editors() {
+    let mut h = harness([1360.0, 900.0]);
+    assert_eq!(h.query_all_by_label_contains("Elements").count(), 0);
+    h.get_by_label("Split view").click();
+    h.run_steps(3);
+    assert!(h.state().split);
+    assert!(h.query_all_by_label_contains("Test cases").count() >= 1);
+    assert!(h.query_all_by_label_contains("Elements").count() >= 1);
+    // clicking the Stuki tab leaves the split and switches to it
+    h.get_by_label(&format!("{I_STUKI}  Stuki")).click();
+    h.run_steps(3);
+    assert!(!h.state().split && h.state().tool == Tool::Stuki);
+    assert_eq!(h.query_all_by_label_contains("Test cases").count(), 0);
+}

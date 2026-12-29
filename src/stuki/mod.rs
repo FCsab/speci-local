@@ -70,6 +70,7 @@ enum Action {
     AddDiagram,
     DelDiagram(u64),
     Toggle(u64, Part),
+    Rename(u64),
     Drop(Drag, Target),
     CopyImage(u64),
 }
@@ -96,6 +97,9 @@ pub struct Stuki {
     /// Diagram whose header / variables / return text was clicked last.
     #[serde(skip)]
     focus_diagram: Option<u64>,
+    /// Structogram whose name should get keyboard focus on the next frame (Rename).
+    #[serde(skip)]
+    rename: Option<u64>,
     /// The text the color buttons color.
     #[serde(skip)]
     last_text: Option<TextKey>,
@@ -150,6 +154,7 @@ impl Default for Stuki {
             checks: Default::default(),
             selected: None,
             focus_diagram: None,
+            rename: None,
             last_text: None,
             armed: None,
             undo: vec![],
@@ -328,6 +333,18 @@ impl Stuki {
                         Part::Return => &mut d.show_return,
                     };
                     *flag = !*flag;
+                }
+            }
+            Action::Rename(id) => {
+                if let Some(d) = self.program.diagrams.iter_mut().find(|d| d.id == id) {
+                    if !d.show_header {
+                        self.push_undo();
+                        if let Some(d) = self.program.diagrams.iter_mut().find(|d| d.id == id) {
+                            d.show_header = true;
+                        }
+                    }
+                    self.focus_diagram = Some(id);
+                    self.rename = Some(id);
                 }
             }
             Action::Drop(Drag::New(tag), Target::At(t, place, _)) => {

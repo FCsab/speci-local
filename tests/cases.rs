@@ -741,3 +741,21 @@ fn pattern_tuple_needs_its_codomain() {
         &[data],
     );
 }
+
+/// Issue #16: the online editor's context keeps a pattern's index variable visible in the rest
+/// of the function, even outside the pattern's own parentheses.
+#[test]
+fn pattern_index_variable_is_visible_in_the_rest_of_the_function() {
+    let spec = "Be: n∈N, termekek∈Termek[1..n], Termek=(ar: N x szam: N)\nSa: sa∈N\nKi: legnagyobbAr∈N\nFv: nagyobbEgyenlő: N -> N,\n    nagyobbEgyenlő(x) = {DARAB(i=1..n, termekek[i].ar ≥ x), ha termekek[i].szam ≠ 0; 0 egyébként}\nEf: 1<=n<=100 és ∀i∈[1..n]:(1 ≤ termekek[i].ar ≤ 200 és 0 ≤ termekek[i].szam ≤ 1000)\nUf:\nsa=SUM(i=1..n, termekek[i].szam) és\n( ,legnagyobbAr) = KERES(i=1..n, nagyobbEgyenlő(termekek[i].ar)*2 > sa )\n";
+    let data = "n: 6\ntermekek: [\n    {ar: 9, szam: 1},\n    {ar: 8, szam: 2},\n    {ar: 8, szam: 0},\n    {ar: 7, szam: 3},\n    {ar: 6, szam: 4},\n    {ar: 5, szam: 5}\n]\nsa: 15\nlegnagyobbAr: 6\n";
+    green(spec, &[data]);
+    // The loop variable also keeps its last value after a pattern or quantifier.
+    green(
+        "Be: n∈N\nKi: x∈N\nEf: -\nUf: x=DARAB(i=1..n, i>0)+i",
+        &["n: 4\nx: 8", "n: 1\nx: 2"],
+    );
+    green(
+        "Be: n∈N\nKi: x∈N\nEf: -\nUf: x=SUM(j=1..n, j)+j",
+        &["n: 4\nx: 14"],
+    );
+}

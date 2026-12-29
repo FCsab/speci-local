@@ -204,3 +204,21 @@ fn st_files_and_pastes_replace_the_structograms_undoably() {
     assert!(st.dirty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn structograms_can_be_renamed_from_the_menu_or_bar() {
+    let mut st = Stuki::default();
+    let id = st.program.diagrams[0].id;
+    assert!(!st.program.diagrams[0].show_header);
+    st.apply(Action::Rename(id));
+    assert!(st.program.diagrams[0].show_header);
+    assert_eq!(st.focus_diagram, Some(id));
+    assert_eq!(st.rename, Some(id));
+    assert_eq!(st.undo.len(), 1);
+    // renaming again only asks for focus, no extra undo step
+    st.apply(Action::Rename(id));
+    assert_eq!(st.undo.len(), 1);
+    // resetting the project drops a pending rename
+    st.reset(Program::default(), true);
+    assert!(st.rename.is_none() && st.focus_diagram.is_none());
+}

@@ -20,7 +20,7 @@ It runs on Windows, Linux, macOS and Android from one Rust code base ([egui](htt
 - [Install](#install)
 - [Antivirus warnings](#antivirus-warnings)
 - [Quick start](#quick-start)
-- [What's new in v1.0](#whats-new-in-v10)
+- [What's new in v1.1](#whats-new-in-v11)
 - [Specifications](#specifications)
 - [Stuki (structograms)](#stuki-structograms)
 - [Files and sharing](#files-and-sharing)
@@ -90,9 +90,15 @@ If you still don't feel safe running a downloaded program, build it yourself fro
 4. Switch to the **Stuki** tab and draw the counting algorithm as a structogram.
 5. Press **Run tests**: the structogram is run on the same test case and gets its own green mark.
 
-## What's new in v1.0
+## What's new in v1.1
 
-In v1.0.1:
+In v1.1.0:
+
+- **Split view:** the **Split view** button next to the Specification / Stuki tabs shows the specification editor and the structogram editor side by side on wide windows (the divider is resizable). Click either tab to leave the split.
+- **One project file from either tab:** New, Open, Save and Save as work on the whole `.sp` project (specification, test cases and structograms) from the Stuki tab too, and a saved file follows the task title when it is renamed. Structograms can be renamed with **N** in the hover bar, from the right-click menu, or by editing the name in the function header.
+- **Pattern index context:** an index variable of a built-in pattern or quantifier is recognised for the rest of the same function or condition, as in the online editor's context, and keeps its last value after the pattern.
+
+The v1.0.1 changes were:
 
 - **Open in web editor** and **Copy web editor link** in the settings menu open the current specification or structograms in the ELTE web editor; Paste also reads the specification editor's `?data=` links.
 - A function whose body is a pattern with several results (like `f:N->N, f(i)=FELTMAX(…)`) is now an error, as it is in the web editor; take one part with `.3`, or list every part in the codomain.
@@ -151,7 +157,7 @@ It also rejects what the online editor rejects: `→`, `∧`/`∨`, `ABS`, `elem
 
 ## Stuki (structograms)
 
-Switch between the two editors with the **Specification** / **Stuki** tabs in the toolbar. Each tab keeps its own file, and New, Open, Save, Copy and Paste (and their shortcuts) work on the tab you're in.
+Switch between the two editors with the **Specification** / **Stuki** tabs in the toolbar; **Split view** shows both side by side on wide windows. New, Open and Save work on the whole `.sp` project (specification, test cases and structograms) from either tab.
 
 ### Editing
 
@@ -161,7 +167,7 @@ Switch between the two editors with the **Specification** / **Stuki** tabs in th
   - Click an element to select it; the ↑ / ↓ buttons insert above or below the selected element.
 - Texts are edited in place. Move an element by dragging its empty area or the handle in its corner. Delete it with the red ✕, the Delete key, or by dropping it outside the structograms.
 - Hovering a multi-way decision shows **+C** / **+D** (add a case / the default case).
-- Hovering a structogram shows **✕ F V R**: delete it, show the function header, the local declarations and the return value. The green **+** adds another structogram.
+- Hovering a structogram shows **✕ F V R N**: delete it, show the function header, the local declarations, the return value, or rename it (the name is also editable in the header and in the right-click menu). The green **+** adds another structogram.
 - **Undo / redo** with the buttons or Ctrl+Z / Ctrl+Y.
 
 ### Run tests

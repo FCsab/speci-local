@@ -116,6 +116,8 @@ struct App {
     tab: Tab,
     /// The editor shown: specifications or structograms.
     tool: Tool,
+    /// Show the specification and the structograms side by side (wide windows only).
+    split: bool,
     stuki: Stuki,
     /// Only one pane fits on screen (phones): `tab` picks it.
     #[serde(skip)]
@@ -189,6 +191,7 @@ impl Default for App {
             view: View::Results,
             tab: Tab::Spec,
             tool: Tool::Spec,
+            split: false,
             stuki: Stuki::default(),
             narrow: false,
             toolbar_right: 0.0,
@@ -421,7 +424,8 @@ impl App {
         egui::Panel::bottom("status")
             .frame(bar.inner_margin(Margin::symmetric(12, 3)))
             .show(ui, |ui| self.status_bar(ui));
-        if self.tool == Tool::Stuki {
+        let split = self.split && !self.narrow;
+        if self.tool == Tool::Stuki && !split {
             self.stuki.show(ui, &self.doc.spec, &self.doc.tests);
             if std::mem::take(&mut self.stuki.wants_spec) {
                 self.stuki_from_spec();
@@ -441,18 +445,39 @@ impl App {
                 });
             return;
         }
+        if split {
+            let available = ui.available_width();
+            let width = (available * 0.5).clamp(280.0, (available - 280.0).max(280.0));
+            egui::Panel::right("stuki-split")
+                .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+                .resizable(true)
+                .default_size(width)
+                .min_size(240.0)
+                .max_size((available - 240.0).max(240.0))
+                .show(ui, |ui| {
+                    self.stuki.show(ui, &self.doc.spec, &self.doc.tests);
+                    if std::mem::take(&mut self.stuki.wants_spec) {
+                        self.stuki_from_spec();
+                    }
+                });
+        }
         if self.show_v {
             egui::Panel::bottom("eval")
                 .frame(pane)
                 .resizable(true)
-                .default_size(280.0)
+                .default_size(if split { 190.0 } else { 280.0 })
                 .show(ui, |ui| self.eval_pane(ui));
         }
         if self.show_s && self.show_d {
+            let data_width = if split {
+                (ui.available_width() * 0.42).clamp(220.0, 460.0)
+            } else {
+                460.0
+            };
             egui::Panel::right("data")
                 .frame(pane)
                 .resizable(true)
-                .default_size(460.0)
+                .default_size(data_width)
                 .show(ui, |ui| self.data_pane(ui));
         }
         egui::CentralPanel::default().frame(pane).show(ui, |ui| {

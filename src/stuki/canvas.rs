@@ -15,6 +15,9 @@ use std::collections::HashSet;
 impl Stuki {
     pub(super) fn canvas(&mut self, ui: &mut egui::Ui, look: Look) {
         let ctx = ui.ctx().clone();
+        if let Some(id) = self.rename.take() {
+            ctx.memory_mut(|m| m.request_focus(text_id(TextKey::Name(id))));
+        }
         if ui.ui_contains_pointer() {
             // pinch or Ctrl+wheel
             let z = ui.input(|i| i.zoom_delta());
@@ -164,6 +167,12 @@ impl Stuki {
 
     fn context_menu(&mut self, ui: &mut egui::Ui) {
         let i = self.menu_diagram;
+        if let Some(id) = i.and_then(|i| self.program.diagrams.get(i)).map(|d| d.id)
+            && ui.button(format!("{I_TEXT}  Rename structogram")).clicked()
+        {
+            self.apply(Action::Rename(id));
+            ui.close();
+        }
         if ui.button(format!("{I_IMAGE}  Copy image")).clicked() {
             self.copy_image(ui.ctx(), i);
             ui.close();
@@ -533,6 +542,12 @@ fn diagram_bar(ui: &mut egui::Ui, d: &Diagram, r: Rect, p: Pos2, actions: &mut V
             Some(d.show_variables),
             "Show / hide the local declarations",
             Action::Toggle(id, Part::Variables),
+        ),
+        (
+            "N",
+            Some(false),
+            "Rename this structogram",
+            Action::Rename(id),
         ),
     ];
     if d.show_header {

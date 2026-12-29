@@ -117,11 +117,29 @@ fn type_exprs<'t>(t: &'t Type, out: &mut Vec<&'t Expr>) {
     }
 }
 
+/// Index variables of built-in patterns and quantifiers. The online editor keeps them in the
+/// context of the whole function (or condition), so `{a, ha t[i]>0}` can use `i` after a
+/// `COUNT(i=1..n, …)` in `a`, even though it is outside that pattern's own scope.
+fn add_loop_vars<'s>(e: &'s Expr, out: &mut Vec<&'s str>) {
+    match &*e.kind {
+        ExprKind::Quant { var, .. } | ExprKind::Macro { var, .. }
+            if !out.contains(&var.as_str()) =>
+        {
+            out.push(var);
+        }
+        _ => {}
+    }
+    for c in e.children() {
+        add_loop_vars(c, out);
+    }
+}
+
 // scoped identifier check
 fn unknown_names(spec: &Spec, diags: &mut Vec<Diagnostic>) {
     let mut bad = Vec::new();
     for f in spec.funcs.values() {
         let mut scope: Vec<&str> = f.params.iter().map(String::as_str).collect();
+        add_loop_vars(&f.body, &mut scope);
         unknown_in(spec, &f.body, &mut scope, &mut bad);
     }
     let mut top_level = vec![&spec.pre, &spec.post];
@@ -133,7 +151,9 @@ fn unknown_names(spec: &Spec, diags: &mut Vec<Diagnostic>) {
         type_exprs(t, &mut top_level);
     }
     for e in top_level {
-        unknown_in(spec, e, &mut Vec::new(), &mut bad);
+        let mut scope = Vec::new();
+        add_loop_vars(e, &mut scope);
+        unknown_in(spec, e, &mut scope, &mut bad);
     }
 
     let declared: Vec<&str> = spec.decls.iter().map(|d| d.name.as_str()).collect();
